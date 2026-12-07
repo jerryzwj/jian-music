@@ -1,0 +1,12 @@
+{
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "size": 9285578,
+  "md5": "d8e9ec750e1fc1ea7a6c92e05b7367a1",
+  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.0.0/jian-music-1.0.0.apk",
+  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.0.0/jian-music-1.0.0.apk",
+  "mirrors": [
+    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.0.0/jian-music-1.0.0.apk"
+  ],
+  "notes": "首个安卓版本：B 站音源直连播放（自定义 DataSource 带 Referer/UA）、搜索/排行榜/收藏、分 P 角标与展开选 P、后台播放与通知栏控制、应用内检查更新。"
+}

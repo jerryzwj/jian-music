@@ -1,0 +1,848 @@
+package com.jerryzwj.jianmusic
+
+import android.widget.Toast
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(vm: MusicViewModel) {
+    val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var query by remember { mutableStateOf("") }
+    var showQueue by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+
+    // 进度条靠轮询，500ms 一次够顺滑也不费电
+    LaunchedEffect(Unit) {
+        while (true) {
+            vm.tick()
+            delay(500)
+        }
+    }
+
+    LaunchedEffect(vm.message) {
+        vm.message?.let { text ->
+            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+            vm.toastShown()
+        }
+    }
+
+    Scaffold(
+        containerColor = Bg,
+        bottomBar = {
+            if (vm.queue.isNotEmpty()) {
+                PlayerBar(vm, onOpenQueue = { showQueue = true })
+            }
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            Header(onAbout = { showAbout = true })
+
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextMain, fontSize = 13.5.sp),
+                    placeholder = { Text("搜索歌曲 / 歌手 / UP 主", color = TextDim, fontSize = 13.sp) },
+                    leadingIcon = {
+                        Icon(
+                            painterResource(R.drawable.ic_search),
+                            contentDescription = null,
+                            tint = TextDim,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    shape = RoundedCornerShape(50),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        vm.search(query)
+                        keyboard?.hide()
+                    }),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Surface2,
+                        unfocusedContainerColor = Surface2,
+                        disabledContainerColor = Surface2,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        cursorColor = Brand,
+                    ),
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        vm.search(query)
+                        keyboard?.hide()
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = Brand, contentColor = OnBrand),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                ) {
+                    Text("搜索", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                }
+            }
+
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TabChip("热门", vm.tab == Tab.RANK) { vm.loadRanking() }
+                TabChip("收藏 ${vm.favorites.size}", vm.tab == Tab.FAV) { vm.loadFavorites() }
+            }
+
+            Box(Modifier.weight(1f)) {
+                when {
+                    vm.loading && vm.songs.isEmpty() -> CenterHint(loading = true, text = "正在加载…")
+                    vm.songs.isEmpty() -> CenterHint(loading = false, text = emptyText(vm))
+                    else -> SongList(vm)
+                }
+            }
+        }
+    }
+
+    if (showQueue) {
+        QueueSheet(vm) { showQueue = false }
+    }
+
+    if (showAbout) {
+        AboutSheet(vm) { showAbout = false }
+    }
+}
+
+private fun emptyText(vm: MusicViewModel): String = when {
+    vm.message != null -> vm.message!!
+    vm.tab == Tab.FAV -> "还没有收藏，点歌单里的爱心试试"
+    else -> "没有找到相关内容"
+}
+
+/* ------------------------------ 顶栏 ------------------------------ */
+
+@Composable
+private fun Header(onAbout: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(Brand),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_note),
+                contentDescription = null,
+                tint = OnBrand,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Text("简·音乐", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextMain)
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = onAbout) {
+            Text("关于 / 更新", fontSize = 12.5.sp, color = TextDim)
+        }
+    }
+}
+
+@Composable
+private fun TabChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) Brand.copy(alpha = 0.16f) else Color.Transparent,
+        border = BorderStroke(1.dp, if (selected) Brand.copy(alpha = 0.5f) else LineColor),
+    ) {
+        Text(
+            text,
+            color = if (selected) Brand else TextDim,
+            fontSize = 12.5.sp,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/* ------------------------------ 列表 ------------------------------ */
+
+@Composable
+private fun SongList(vm: MusicViewModel) {
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        item(key = "header") {
+            Column(Modifier.padding(start = 6.dp, top = 4.dp, bottom = 8.dp)) {
+                Text(vm.heading, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = TextMain)
+                Spacer(Modifier.height(2.dp))
+                Text(vm.subheading, fontSize = 12.sp, color = TextDim)
+            }
+        }
+        itemsIndexed(vm.songs, key = { index, song -> "${song.bvid}-$index" }) { index, song ->
+            SongRow(vm, index, song)
+        }
+        item(key = "bottom-space") { Spacer(Modifier.height(12.dp)) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SongRow(vm: MusicViewModel, index: Int, song: Song) {
+    val isCurrent = vm.currentTrack?.bvid == song.bvid
+    val parts = vm.expanded[song.bvid]
+    val favorite = vm.isFavorite(song)
+
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (isCurrent) Brand.copy(alpha = 0.12f) else Color.Transparent)
+                .clickable { vm.onSongClick(song) }
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "%02d".format(index + 1),
+                color = if (isCurrent) Brand else TextDim.copy(alpha = 0.7f),
+                fontSize = 11.5.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(24.dp),
+            )
+
+            AsyncImage(
+                model = song.cover,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Surface2),
+            )
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        song.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 14.sp,
+                        color = if (isCurrent) Brand else TextMain,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (song.parts > 1) {
+                        Spacer(Modifier.width(6.dp))
+                        PartBadge(song.parts)
+                    }
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    subtitle(song),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 11.5.sp,
+                    color = TextDim,
+                )
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            Text(fmtTime(song.duration.toLong()), fontSize = 11.5.sp, color = TextDim)
+
+            IconButton(onClick = { vm.toggleFavorite(song) }, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    painterResource(if (favorite) R.drawable.ic_heart_fill else R.drawable.ic_heart),
+                    contentDescription = "收藏",
+                    tint = if (favorite) Brand else TextDim,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+            IconButton(
+                onClick = { vm.addToQueue(song.toTrack()) },
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_add),
+                    contentDescription = "加入队列",
+                    tint = TextDim,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+
+        if (parts != null) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 90.dp, end = 10.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                parts.forEach { part ->
+                    Surface(
+                        onClick = { vm.onPartClick(song, part) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = Surface2,
+                        border = BorderStroke(1.dp, LineColor),
+                    ) {
+                        Text(
+                            "P${part.page} ${part.part}",
+                            fontSize = 11.5.sp,
+                            color = TextDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .widthIn(max = 190.dp)
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PartBadge(count: Int) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = Brand.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, Brand.copy(alpha = 0.42f)),
+    ) {
+        Text(
+            "${count}P",
+            color = Brand,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+        )
+    }
+}
+
+private fun subtitle(song: Song): String {
+    val list = arrayListOf<String>()
+    if (song.author.isNotBlank()) list.add(song.author)
+    if (song.parts > 1) list.add("${song.parts} 个分 P")
+    if (song.play > 0) list.add("${formatCount(song.play)} 播放")
+    return list.joinToString(" · ")
+}
+
+private fun Song.toTrack(): Track = Track(bvid, 0L, title, author, cover, duration)
+
+private fun formatCount(value: Int): String = when {
+    value >= 100_000_000 -> "%.1f亿".format(value / 100_000_000.0)
+    value >= 10_000 -> "%.1f万".format(value / 10_000.0)
+    else -> value.toString()
+}
+
+fun fmtTime(seconds: Long): String {
+    if (seconds <= 0) return "0:00"
+    val h = seconds / 3600
+    val m = (seconds % 3600) / 60
+    val s = seconds % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+@Composable
+private fun CenterHint(loading: Boolean, text: String) {
+    Column(
+        Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(color = Brand, strokeWidth = 2.5.dp, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.height(12.dp))
+        } else {
+            Icon(
+                painterResource(R.drawable.ic_note),
+                contentDescription = null,
+                tint = TextDim.copy(alpha = 0.4f),
+                modifier = Modifier.size(40.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+        Text(text, fontSize = 12.5.sp, color = TextDim)
+    }
+}
+
+/* ------------------------------ 播放条 ------------------------------ */
+
+@Composable
+private fun PlayerBar(vm: MusicViewModel, onOpenQueue: () -> Unit) {
+    val track = vm.currentTrack
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableStateOf(0f) }
+
+    Surface(color = Surface1) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Disc(track?.cover.orEmpty(), vm.isPlaying)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        track?.title ?: "还没有开始播放",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextMain,
+                    )
+                    Text(
+                        track?.author?.ifBlank { "哔哩哔哩" } ?: "从热门或搜索结果里挑一首",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 11.sp,
+                        color = TextDim,
+                    )
+                }
+
+                IconButton(onClick = { vm.previous() }, modifier = Modifier.size(36.dp)) {
+                    Icon(painterResource(R.drawable.ic_prev), "上一首", tint = TextDim, modifier = Modifier.size(19.dp))
+                }
+                PlayButton(vm)
+                IconButton(onClick = { vm.next() }, modifier = Modifier.size(36.dp)) {
+                    Icon(painterResource(R.drawable.ic_next), "下一首", tint = TextDim, modifier = Modifier.size(19.dp))
+                }
+                IconButton(onClick = { vm.cycleMode() }, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        painterResource(
+                            when (vm.mode) {
+                                1 -> R.drawable.ic_repeat
+                                2 -> R.drawable.ic_shuffle
+                                else -> R.drawable.ic_repeat
+                            },
+                        ),
+                        "播放模式",
+                        tint = if (vm.mode == 0) TextDim else Brand,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(onClick = onOpenQueue, modifier = Modifier.size(36.dp)) {
+                    Box {
+                        Icon(painterResource(R.drawable.ic_queue), "播放队列", tint = TextDim, modifier = Modifier.size(20.dp))
+                        if (vm.queue.isNotEmpty()) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 5.dp, y = (-3).dp)
+                                    .background(Brand, RoundedCornerShape(50))
+                                    .padding(horizontal = 4.dp, vertical = 0.dp),
+                            ) {
+                                Text("${vm.queue.size}", fontSize = 8.5.sp, color = OnBrand)
+                            }
+                        }
+                    }
+                }
+            }
+
+            val total = if (vm.durationMs > 0) vm.durationMs else (track?.duration?.times(1000L) ?: 0L)
+            val position = if (dragging) (dragValue * total).toLong() else vm.positionMs
+            val fraction = if (total > 0) (position.toFloat() / total).coerceIn(0f, 1f) else 0f
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(fmtTime(position / 1000), fontSize = 10.5.sp, color = TextDim, modifier = Modifier.width(40.dp))
+                Slider(
+                    value = if (dragging) dragValue else fraction,
+                    onValueChange = {
+                        dragging = true
+                        dragValue = it
+                    },
+                    onValueChangeFinished = {
+                        vm.seekToFraction(dragValue)
+                        dragging = false
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(26.dp),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Brand,
+                        activeTrackColor = Brand,
+                        inactiveTrackColor = LineColor,
+                    ),
+                )
+                Text(
+                    fmtTime(total / 1000),
+                    fontSize = 10.5.sp,
+                    color = TextDim,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(40.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayButton(vm: MusicViewModel) {
+    Box(
+        Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(Color.White)
+            .clickable { vm.togglePlay() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(if (vm.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+            contentDescription = "播放 / 暂停",
+            tint = Bg,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun Disc(cover: String, spinning: Boolean) {
+    val transition = rememberInfiniteTransition(label = "disc")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(20000, easing = LinearEasing), RepeatMode.Restart),
+        label = "angle",
+    )
+    Box(
+        Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(Surface2)
+            .border(1.dp, LineColor, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (cover.isNotEmpty()) {
+            AsyncImage(
+                model = cover,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .rotate(if (spinning) angle else 0f),
+            )
+        } else {
+            Icon(painterResource(R.drawable.ic_note), null, tint = TextDim, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/* ------------------------------ 队列 ------------------------------ */
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QueueSheet(vm: MusicViewModel, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Surface1,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = LineColor) },
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("播放队列", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
+            Spacer(Modifier.width(6.dp))
+            Text("${vm.queue.size}", fontSize = 12.sp, color = TextDim)
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { vm.clearQueue() }) {
+                Icon(painterResource(R.drawable.ic_delete), "清空", tint = TextDim, modifier = Modifier.size(18.dp))
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(painterResource(R.drawable.ic_close), "关闭", tint = TextDim, modifier = Modifier.size(18.dp))
+            }
+        }
+
+        LazyColumn(
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.height(420.dp),
+        ) {
+            itemsIndexed(vm.queue, key = { index, track -> "${track.key}-$index" }) { index, track ->
+                val playing = index == vm.currentIndex
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (playing) Brand.copy(alpha = 0.12f) else Color.Transparent)
+                        .clickable { vm.playAt(index) }
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AsyncImage(
+                        model = track.cover,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Surface2),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            track.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 13.sp,
+                            color = if (playing) Brand else TextMain,
+                        )
+                        Text(
+                            track.author,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 11.sp,
+                            color = TextDim,
+                        )
+                    }
+                    IconButton(onClick = { vm.removeAt(index) }, modifier = Modifier.size(32.dp)) {
+                        Icon(painterResource(R.drawable.ic_close), "移除", tint = TextDim, modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* ------------------------------ 关于 / 更新 ------------------------------ */
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AboutSheet(vm: MusicViewModel, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Surface1,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = LineColor) },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Brand),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_note),
+                        contentDescription = null,
+                        tint = OnBrand,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("简·音乐", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextMain)
+                    Text("版本 ${vm.appVersionName}（${vm.appVersionCode}）", fontSize = 12.sp, color = TextDim)
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "音源来自哔哩哔哩，只取纯音频轨，不缓存视频；未登录状态最高 192K。仅供个人收听，请勿用于二次分发。",
+                fontSize = 12.sp,
+                color = TextDim,
+                lineHeight = 18.sp,
+            )
+
+            Spacer(Modifier.height(16.dp))
+            Text("应用更新", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
+            Spacer(Modifier.height(8.dp))
+
+            when (val ui = vm.updateUi) {
+                is UpdateUi.Idle -> {
+                    Button(
+                        onClick = { vm.checkUpdate() },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Brand, contentColor = OnBrand),
+                    ) { Text("检查更新", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                }
+
+                is UpdateUi.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(color = Brand, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("正在检查…", fontSize = 12.5.sp, color = TextDim)
+                }
+
+                is UpdateUi.Latest -> Text("已是最新版本 ${ui.versionName}", fontSize = 12.5.sp, color = TextDim)
+
+                is UpdateUi.Found -> Column {
+                    Text("发现新版本 ${ui.info.versionName}", fontSize = 13.sp, color = Brand, fontWeight = FontWeight.SemiBold)
+                    if (ui.info.notes.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(ui.info.notes, fontSize = 12.sp, color = TextDim, lineHeight = 18.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row {
+                        Button(
+                            onClick = { vm.downloadUpdate() },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Brand, contentColor = OnBrand),
+                        ) { Text("立即更新", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                        Spacer(Modifier.width(8.dp))
+                        TextButton(onClick = { vm.dismissUpdate() }) {
+                            Text("以后再说", fontSize = 13.sp, color = TextDim)
+                        }
+                    }
+                }
+
+                is UpdateUi.Downloading -> Column {
+                    LinearProgressIndicator(
+                        progress = ui.progress,
+                        color = Brand,
+                        trackColor = LineColor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(50)),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "正在下载 ${(ui.progress * 100).toInt()}%（${toMb(ui.received)} / ${toMb(ui.total)}）",
+                        fontSize = 12.sp,
+                        color = TextDim,
+                    )
+                }
+
+                is UpdateUi.Failed -> Column {
+                    Text(ui.reason, fontSize = 12.5.sp, color = Color(0xFFFF7A7A))
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { vm.checkUpdate() },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Surface2, contentColor = TextMain),
+                    ) { Text("重试", fontSize = 13.sp) }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            Text("项目仓库", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                onClick = { Updater.openUrl(context, Update.REPO_URL) },
+                shape = RoundedCornerShape(10.dp),
+                color = Surface2,
+                border = BorderStroke(1.dp, LineColor),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("GitHub", fontSize = 12.5.sp, color = TextMain)
+                        Text(Update.REPO_URL, fontSize = 11.sp, color = TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(painterResource(R.drawable.ic_next), null, tint = TextDim, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+private fun toMb(bytes: Long): String = if (bytes <= 0) "—" else "%.1f MB".format(bytes / 1024.0 / 1024.0)

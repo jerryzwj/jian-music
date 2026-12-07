@@ -1,0 +1,10 @@
+{
+  "name": "jian-music",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "简·音乐 — 基于哔哩哔哩音源的本地音乐播放器",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

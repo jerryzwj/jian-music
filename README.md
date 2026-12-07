@@ -1,0 +1,56 @@
+# 简·音乐
+
+把哔哩哔哩当音源的「只放音乐」播放器。只取视频里的纯音频轨，不缓存视频画面。
+
+两个端共用一套思路，但实现不同：
+
+| | 网页版 (`web/`) | 安卓版 (`android/`) |
+| --- | --- | --- |
+| 音源获取 | 本地 Node 服务补 `Referer` / `UA` 后转发字节 | ExoPlayer 自定义 DataSource 直接加请求头 |
+| 搜索 / 播放地址 | 服务端做 WBI 签名 | App 内做 WBI 签名 |
+| 分 P | `/api/pages` 补查，列表显示 `132P` 角标 | 点行展开分 P 胶囊，选 P 整张合集入队 |
+| 音质 | 未登录最高 192K（30280） | 同 |
+| 后台播放 | 浏览器标签页 | Media3 `MediaSessionService` + 通知栏 / 锁屏 / 蓝牙键 |
+| 更新 | — | 应用内检查更新 → 下载 APK → 拉起系统安装器 |
+
+## 网页版
+
+```bash
+cd web
+node server.js          # 默认 http://127.0.0.1:9123
+```
+
+Windows 下直接双击 `web/启动.bat`。端口、Cookie 在 `web/config.json`（参考 `config.example.json`）。
+
+![播放中](web/shots/playing.png)
+
+![搜索与分 P 角标](web/shots/search.png)
+
+## 安卓版
+
+- 包名 `com.jerryzwj.jianmusic`，minSdk 26 / targetSdk 34，Kotlin + Compose + Media3。
+- 直接装 Release 包即可，无需本地服务。
+
+从 [Releases](https://github.com/jerryzwj/jian-music/releases) 下载最新 APK，或者装好之后在 App 内「关于 / 更新」里点检查更新。
+
+编译：
+
+```bash
+set JAVA_HOME=C:\Program Files\Java\jdk-17
+gradle -p android assembleRelease
+```
+
+产物在 `android/app/build/outputs/apk/release/`。
+
+## 应用内更新怎么工作
+
+1. App 拉根目录 `version.json`（依次试 ghfast、gh-proxy、`releases/latest/download`、jsDelivr、raw、gitmirror，每条 8 秒超时）。
+2. `versionCode` 比本机大就提示更新，展示 `notes`。
+3. 点更新后按 `apkUrl` → `apkUrlMirror` → `mirrors[]` 逐个下载到 cache，校验 `size` 和 `md5`。
+4. 用 FileProvider 拉起系统安装器（首次需要允许「安装未知来源应用」）。
+
+发新版流程：改 `app/build.gradle.kts` 里的 `versionCode` / `versionName` → 编译 → 建 Release 上传 APK → 更新根目录 `version.json` 的四个字段（`versionCode` / `versionName` / `size` / `md5`）与下载地址。
+
+## 说明
+
+音源来自哔哩哔哩，仅供个人收听，请勿用于二次分发或商业用途。未登录状态最高 192K，带上自己账号的 Cookie（网页版 `config.json`）可以解锁更高音质，具体以账号权限为准。

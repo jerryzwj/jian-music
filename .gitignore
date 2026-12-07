@@ -1,0 +1,17 @@
+# gradle / build
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+
+# web
+web/node_modules/
+web/config.json
+web/*.log
+
+# misc
+.DS_Store
+Thumbs.db
+*.log

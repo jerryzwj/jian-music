@@ -1,0 +1,71 @@
+package com.jerryzwj.jianmusic
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** 队列 / 收藏 / 播放模式，全部存本机 SharedPreferences */
+class Store(context: Context) {
+
+    private val sp = context.getSharedPreferences("jian_music", Context.MODE_PRIVATE)
+
+    var queueIndex: Int
+        get() = sp.getInt("queue_index", -1)
+        set(value) = sp.edit().putInt("queue_index", value).apply()
+
+    /** 0 = 列表循环，1 = 单曲循环，2 = 随机 */
+    var mode: Int
+        get() = sp.getInt("mode", 0)
+        set(value) = sp.edit().putInt("mode", value).apply()
+
+    fun queue(): List<Track> = decode(sp.getString("queue", null))
+
+    fun saveQueue(list: List<Track>) = sp.edit().putString("queue", encode(list)).apply()
+
+    fun favorites(): List<Track> = decode(sp.getString("favorites", null))
+
+    fun saveFavorites(list: List<Track>) = sp.edit().putString("favorites", encode(list)).apply()
+
+    private fun encode(list: List<Track>): String {
+        val array = JSONArray()
+        list.forEach { track ->
+            array.put(
+                JSONObject().apply {
+                    put("bvid", track.bvid)
+                    put("cid", track.cid)
+                    put("title", track.title)
+                    put("author", track.author)
+                    put("cover", track.cover)
+                    put("duration", track.duration)
+                },
+            )
+        }
+        return array.toString()
+    }
+
+    private fun decode(text: String?): List<Track> {
+        if (text.isNullOrBlank()) return emptyList()
+        return try {
+            val array = JSONArray(text)
+            val list = ArrayList<Track>(array.length())
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val bvid = obj.optString("bvid")
+                if (bvid.isEmpty()) continue
+                list.add(
+                    Track(
+                        bvid = bvid,
+                        cid = obj.optLong("cid"),
+                        title = obj.optString("title"),
+                        author = obj.optString("author"),
+                        cover = obj.optString("cover"),
+                        duration = obj.optInt("duration"),
+                    ),
+                )
+            }
+            list
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+}
