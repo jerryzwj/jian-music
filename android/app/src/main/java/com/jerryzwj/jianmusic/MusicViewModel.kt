@@ -86,6 +86,14 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var lyricsKey = ""
 
+    /** 手动匹配：搜索结果与加载态 */
+    var manualResults by mutableStateOf<List<LyricsCandidate>>(emptyList())
+        private set
+    var manualLoading by mutableStateOf(false)
+        private set
+    var manualSearched by mutableStateOf(false)
+        private set
+
     var favorites by mutableStateOf(store.favorites())
         private set
 
@@ -488,6 +496,40 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                 lyricsError = null
             }
         }
+    }
+
+    /** 手动匹配：用户自己写歌名 / 歌手去搜，列表里挑一条 */
+    fun searchLyricsManually(title: String, artist: String) {
+        val t = currentTrack ?: return
+        manualLoading = true
+        manualSearched = false
+        manualResults = emptyList()
+        viewModelScope.launch {
+            val list = LyricsApi.search(title.trim(), artist.trim(), t.duration)
+            manualLoading = false
+            manualSearched = true
+            manualResults = list
+        }
+    }
+
+    fun clearManualLyrics() {
+        manualResults = emptyList()
+        manualLoading = false
+        manualSearched = false
+    }
+
+    /** 用挑中的那条候选替换当前歌词，并记住是手动选的 */
+    fun applyLyrics(candidate: LyricsCandidate) {
+        val t = currentTrack ?: return
+        lyricsKey = t.key
+        lyrics = candidate.lines
+        lyricsMatch = listOf(candidate.title, candidate.artist)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+        lyricsError = null
+        lyricsLoading = false
+        clearManualLyrics()
+        message = "已换用《${candidate.title}》的歌词"
     }
 
     fun cycleMode() {        mode = when (mode) {

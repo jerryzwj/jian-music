@@ -40,6 +40,7 @@ Windows 下直接双击 `web/启动.bat`。端口、Cookie 在 `web/config.json`
 - 点播放条上的封面或标题直接进全屏歌词页；歌词区顶部是常驻标题（干净歌名 + UP 主 + 歌词来源），滚动不消失，映射到车机也能一眼看出是哪首。
 - 歌词页底部是完整播放控件（进度、上一首 / 播放暂停 / 下一首、播放模式），左下角就是歌曲列表，点开换歌、歌词自动重新匹配；点任意一句歌词跳到那句。
 - 换歌会立刻清空上一首歌词并显示「正在匹配歌词…」，不会串词；没匹配到会提示换版本或点重新匹配。
+- 手动匹配：自动匹配不到或匹配错版本时，点顶栏「手动匹配」自己填歌名 / 歌手搜一次，列表里挑一条用上（歌手默认预填从标题拆出来的那位，不会拿 UP 主充数）。
 - 接口说明：文档里的 `/api/v1/lyrics/single` 已 404，实际用 `/jsonapi`（带匹配分的多候选 JSON）挑最优，再退回 `/lyrics`（纯 LRC）。
 
 从 [Releases](https://github.com/jerryzwj/jian-music/releases) 下载最新 APK（当前 v1.0.8），或者装好之后在 App 内「关于 / 更新」里点检查更新。
@@ -53,6 +54,8 @@ Windows 下直接双击 `web/启动.bat`。端口、Cookie 在 `web/config.json`
 ![全屏歌词与播放控件](android/shots/lyrics_full.png)
 
 ![歌词页常驻标题](android/shots/lyrics_title.png)
+
+![手动匹配歌词](android/shots/lyrics_manual2.png)
 
 ![歌词页直接换歌](android/shots/lyrics_queue.png)
 

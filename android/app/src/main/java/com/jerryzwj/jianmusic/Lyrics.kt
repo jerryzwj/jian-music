@@ -20,6 +20,16 @@ data class LyricsResult(
     val artist: String,
 )
 
+/** 手动匹配时列出来的一条候选 */
+data class LyricsCandidate(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationSec: Int,
+    val score: Double,
+    val lines: List<LrcLine>,
+)
+
 /**
  * lrc.cx 歌词接口。
  *
@@ -68,6 +78,55 @@ object LyricsApi {
 
     /** 给界面用的干净歌名（去掉 UP 主署名、水词、P 序号） */
     fun displayTitle(rawTitle: String, uploader: String): String = buildQuery(rawTitle, uploader).first
+
+    /** 从标题里拆出来的歌手；拆不到就返回空（UP 主不算歌手，别预填进去） */
+    fun displayArtist(rawTitle: String, uploader: String): String {
+        val q = buildQuery(rawTitle, uploader)
+        return if (q.second == uploader.trim()) "" else q.second
+    }
+
+    /**
+     * 手动匹配：按用户写的「歌名 / 歌手」拉候选，返回能解析出歌词的若干条，按相关度排序。
+     * 自动匹配失败或者匹配错版本时用。
+     */
+    suspend fun search(title: String, artist: String, durationSec: Int): List<LyricsCandidate> =
+        withContext(Dispatchers.IO) {
+            val url = buildString {
+                append(BASE).append("/jsonapi?title=").append(enc(title))
+                if (artist.isNotBlank()) append("&artist=").append(enc(artist))
+            }
+            val body = runCatching { get(url) }.getOrNull() ?: return@withContext emptyList()
+            val arr = runCatching { JSONArray(body) }.getOrNull() ?: return@withContext emptyList()
+
+            val out = ArrayList<LyricsCandidate>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val lrc = o.optString("lrc")
+                if (lrc.isBlank() || lrc == "null") continue
+                val lines = parse(lrc)
+                if (lines.isEmpty()) continue
+                val c = Candidate(
+                    title = o.optString("title"),
+                    artist = o.optString("artist"),
+                    duration = o.optDouble("duration", 0.0),
+                    score = o.optDouble("score", 0.0),
+                    lrc = lrc,
+                )
+                out.add(
+                    LyricsCandidate(
+                        title = c.title.ifBlank { title },
+                        artist = c.artist,
+                        album = o.optString("album"),
+                        durationSec = c.duration.toInt(),
+                        score = rank(c, title, artist, durationSec),
+                        lines = lines,
+                    )
+                )
+            }
+            out.sortedByDescending { it.score }
+                .distinctBy { norm(it.title) to norm(it.artist) }
+                .take(20)
+        }
 
     /* ------------------------------ 查询词整理 ------------------------------ */
 

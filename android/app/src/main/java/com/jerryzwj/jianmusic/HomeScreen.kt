@@ -97,6 +97,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -1338,6 +1339,8 @@ private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: (
     val total = if (vm.durationMs > 0) vm.durationMs else ((track?.duration ?: 0) * 1000L)
     val current = if (lines.isEmpty()) -1
     else lines.indexOfLast { it.timeMs <= vm.positionMs + 120 }.coerceAtLeast(0)
+    val titleText = track?.let { LyricsApi.displayTitle(it.title, it.author) } ?: "还没有开始播放"
+    var showManual by remember { mutableStateOf(false) }
 
     LaunchedEffect(track?.key) { vm.loadLyrics() }
 
@@ -1387,34 +1390,15 @@ private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: (
                             modifier = Modifier.size(19.dp),
                         )
                     }
-                    Spacer(Modifier.width(4.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            track?.title ?: "还没有开始播放",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextMain,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            when {
-                                vm.lyricsLoading -> "正在匹配歌词…"
-                                vm.lyricsError != null -> "没匹配到歌词，可点右上角重新匹配"
-                                vm.lyricsMatch.isNotBlank() -> "${track?.author.orEmpty()} · 词 ${vm.lyricsMatch} · lrc.cx"
-                                else -> "歌词来自 lrc.cx · 点任意一句可跳转"
-                            },
-                            fontSize = 11.sp,
-                            color = TextDim,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    // 歌名统一放在歌词区顶部的常驻标题里，这一行只留返回 / 刷新，避免标题重复叠在一起
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { showManual = true }) {
+                        Text("手动匹配", fontSize = 11.5.sp, color = TextDim)
                     }
                     IconButton(onClick = { vm.loadLyrics(force = true) }, modifier = Modifier.size(38.dp)) {
                         Icon(
                             painterResource(R.drawable.ic_refresh),
-                            "重新匹配",
+                            "自动重新匹配",
                             tint = TextDim,
                             modifier = Modifier.size(17.dp),
                         )
@@ -1435,6 +1419,17 @@ private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: (
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
+                            Text(
+                                titleText,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextMain,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 28.dp),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(track?.author.orEmpty(), fontSize = 11.5.sp, color = TextDim)
+                            Spacer(Modifier.height(26.dp))
                             CircularProgressIndicator(color = Brand, strokeWidth = 2.5.dp, modifier = Modifier.size(24.dp))
                             Spacer(Modifier.height(12.dp))
                             Text("正在找歌词…", fontSize = 12.sp, color = TextDim)
@@ -1447,6 +1442,16 @@ private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: (
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
+                            Text(
+                                titleText,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextMain,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(track?.author.orEmpty(), fontSize = 11.5.sp, color = TextDim)
+                            Spacer(Modifier.height(22.dp))
                             Icon(
                                 painterResource(R.drawable.ic_lyric),
                                 contentDescription = null,
@@ -1468,18 +1473,34 @@ private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: (
                                 textAlign = TextAlign.Center,
                             )
                             Spacer(Modifier.height(14.dp))
-                            Surface(
-                                onClick = { vm.loadLyrics(force = true) },
-                                shape = RoundedCornerShape(50),
-                                color = Brand.copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, Brand.copy(alpha = 0.4f)),
-                            ) {
-                                Text(
-                                    "重新匹配",
-                                    fontSize = 12.sp,
-                                    color = Brand,
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    onClick = { vm.loadLyrics(force = true) },
+                                    shape = RoundedCornerShape(50),
+                                    color = Brand.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, Brand.copy(alpha = 0.4f)),
+                                ) {
+                                    Text(
+                                        "重新匹配",
+                                        fontSize = 12.sp,
+                                        color = Brand,
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Surface(
+                                    onClick = { showManual = true },
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.Transparent,
+                                    border = BorderStroke(1.dp, LineColor),
+                                ) {
+                                    Text(
+                                        "手动匹配",
+                                        fontSize = 12.sp,
+                                        color = TextMain,
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -1498,7 +1519,7 @@ private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: (
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Text(
-                                        track?.let { LyricsApi.displayTitle(it.title, it.author) } ?: "",
+                                        titleText,
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = TextMain,
@@ -1641,17 +1662,185 @@ private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: (
                             )
                         }
                     }
-                    Text(
-                        "${lines.size} 句 · 点击歌词可跳转",
-                        fontSize = 10.5.sp,
-                        color = TextDim.copy(alpha = 0.6f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        textAlign = TextAlign.Center,
-                    )
                 }
             }
+        }
+
+        if (showManual) {
+            ManualLyricsDialog(
+                vm = vm,
+                defaultTitle = titleText,
+                defaultArtist = track?.let { LyricsApi.displayArtist(it.title, it.author) } ?: "",
+                onDismiss = { showManual = false },
+            )
+        }
+    }
+}
+/* ------------------------------ 手动匹配歌词 ------------------------------ */
+
+@Composable
+private fun ManualLyricsDialog(
+    vm: MusicViewModel,
+    defaultTitle: String,
+    defaultArtist: String,
+    onDismiss: () -> Unit,
+) {
+    var title by remember { mutableStateOf(defaultTitle) }
+    var artist by remember { mutableStateOf(defaultArtist) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = Surface1,
+            border = BorderStroke(1.dp, LineColor),
+        ) {
+            Column(Modifier.padding(18.dp)) {
+                Text(
+                    "手动匹配歌词",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "自动没匹配到、或者匹配错版本时，自己写歌名 / 歌手再搜一次，点结果就换上。",
+                    fontSize = 11.5.sp,
+                    color = TextDim,
+                    lineHeight = 17.sp,
+                )
+                Spacer(Modifier.height(14.dp))
+
+                LyricInputField(title, { title = it }, "歌名，例如 有何不可")
+                Spacer(Modifier.height(8.dp))
+                LyricInputField(artist, { artist = it }, "歌手，例如 许嵩（可留空）")
+                Spacer(Modifier.height(12.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = { vm.searchLyricsManually(title, artist) },
+                        shape = RoundedCornerShape(50),
+                        color = Brand,
+                    ) {
+                        Text(
+                            if (vm.manualLoading) "搜索中…" else "搜索",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = OnBrand,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Surface(
+                        onClick = {
+                            vm.clearManualLyrics()
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, LineColor),
+                    ) {
+                        Text(
+                            "关闭",
+                            fontSize = 12.5.sp,
+                            color = TextDim,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                when {
+                    vm.manualLoading -> Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 22.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(color = Brand, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("正在搜…", fontSize = 11.5.sp, color = TextDim)
+                    }
+
+                    vm.manualSearched && vm.manualResults.isEmpty() -> Text(
+                        "没搜到可用歌词，试试只写歌名，或换个写法（繁体 / 英文名）。",
+                        fontSize = 11.5.sp,
+                        color = TextDim,
+                        lineHeight = 17.sp,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+
+                    else -> LazyColumn(Modifier.heightIn(max = 276.dp)) {
+                        itemsIndexed(vm.manualResults) { index, c ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        vm.applyLyrics(c)
+                                        onDismiss()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        c.title,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (index == 0) Brand else TextMain,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        listOf(
+                                            c.artist.ifBlank { "未知歌手" },
+                                            c.album.takeIf { it.isNotBlank() && it != "null" } ?: "",
+                                            if (c.durationSec > 0) fmtTime(c.durationSec.toLong()) else "",
+                                        ).filter { it.isNotBlank() }.joinToString(" · "),
+                                        fontSize = 10.5.sp,
+                                        color = TextDim,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text(
+                                    "用这条",
+                                    fontSize = 11.sp,
+                                    color = if (index == 0) Brand else TextDim.copy(alpha = 0.55f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LyricInputField(value: String, onChange: (String) -> Unit, hint: String) {
+    Surface(shape = RoundedCornerShape(14.dp), color = Surface2, modifier = Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (value.isEmpty()) {
+                Text(hint, color = TextDim, fontSize = 12.5.sp, maxLines = 1)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = TextStyle(color = TextMain, fontSize = 13.sp),
+                cursorBrush = SolidColor(Brand),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
