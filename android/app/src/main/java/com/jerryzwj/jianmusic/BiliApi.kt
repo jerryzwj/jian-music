@@ -190,6 +190,8 @@ class BiliApi {
             "/x/web-interface/wbi/search/type",
             mapOf(
                 "search_type" to "video",
+                // 限定音乐分区（tids=3），别再混进盘点、采访、合集那类视频
+                "tids" to 3,
                 "keyword" to keyword,
                 "page" to page,
                 "page_size" to 30,

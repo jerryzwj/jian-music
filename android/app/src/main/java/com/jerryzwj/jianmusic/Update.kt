@@ -27,9 +27,10 @@ object Update {
     )
 
     private val client = OkHttpClient.Builder()
-        .callTimeout(8, TimeUnit.SECONDS)
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     data class Info(
@@ -51,7 +52,7 @@ object Update {
         val got = ArrayList<Info>(3)
         for (url in LIST_URLS) {
             val info = try {
-                parse(text("$url?t=${System.currentTimeMillis()}"))
+                parse(fetchText(url))
             } catch (e: Exception) {
                 lastError = e
                 null
@@ -64,6 +65,33 @@ object Update {
         got.maxByOrNull { it.versionCode }?.let { return it }
         lastError?.let { throw it }
         return null
+    }
+
+    /**
+     * 单条地址最多试 3 次，间隔 0.6s / 2s。
+     * 移动网络经常是瞬时抽风（TLS 握手断、CDN 抖），重试一次往往就过了，
+     * 直接判失败会让用户看到「检查更新失败」。
+     */
+    private fun fetchText(url: String): String {
+        var last: Exception? = null
+        val delays = longArrayOf(600, 2000)
+        for (attempt in 0 until 3) {
+            try {
+                val bust = url + (if (url.contains('?')) "&" else "?") + "t=${System.currentTimeMillis()}"
+                val body = text(bust)
+                if (body.isNotBlank()) return body
+                last = java.io.IOException("空的响应")
+            } catch (e: Exception) {
+                last = e
+            }
+            if (attempt < delays.size) {
+                try {
+                    Thread.sleep(delays[attempt])
+                } catch (ignored: InterruptedException) {
+                }
+            }
+        }
+        throw last ?: java.io.IOException("网络波动，稍后再试")
     }
 
     private fun text(url: String): String {

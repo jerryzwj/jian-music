@@ -19,6 +19,7 @@ object Updater {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     private fun apkFile(context: Context): File =
@@ -34,15 +35,24 @@ object Updater {
     ): File {
         var lastError: Exception? = null
         for (url in urls) {
-            val out = apkFile(context)
-            try {
-                out.delete()
-                downloadOne(url, out, onProgress)
-                verify(out, size, md5)
-                return out
-            } catch (e: Exception) {
-                lastError = e
-                runCatching { out.delete() }
+            // 同一条镜像给两次机会：网络抖一下就换源太浪费，先退 1 秒再试一次
+            for (attempt in 0 until 2) {
+                val out = apkFile(context)
+                try {
+                    out.delete()
+                    downloadOne(url, out, onProgress)
+                    verify(out, size, md5)
+                    return out
+                } catch (e: Exception) {
+                    lastError = e
+                    runCatching { out.delete() }
+                    if (attempt == 0) {
+                        try {
+                            Thread.sleep(1000)
+                        } catch (ignored: InterruptedException) {
+                        }
+                    }
+                }
             }
         }
         throw lastError ?: IOException("下载失败")

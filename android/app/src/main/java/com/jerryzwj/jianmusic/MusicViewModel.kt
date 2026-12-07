@@ -265,7 +265,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         expanded = emptyMap()
         songs = searchResults
         heading = "搜索「$searchKeyword」"
-        subheading = "结果来自哔哩哔哩视频 · ${searchResults.size} 条"
+        subheading = "结果来自哔哩哔哩音乐区 · ${searchResults.size} 条"
         message = null
     }
 
@@ -291,7 +291,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                 songs = list
                 searchResults = list
                 heading = "搜索「$keyword」"
-                subheading = "结果来自哔哩哔哩视频 · ${list.size} 条"
+                subheading = "结果来自哔哩哔哩音乐区 · ${list.size} 条"
                 if (list.isEmpty()) message = "没有搜到相关视频"
                 enrichParts()
             } catch (e: Exception) {
