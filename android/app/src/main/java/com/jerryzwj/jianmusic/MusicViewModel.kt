@@ -470,6 +470,9 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         lyricsKey = key
         lyricsLoading = true
         lyricsError = null
+        // 换歌立刻清掉上一首的歌词，别让旧歌词顶在新歌标题下面
+        lyrics = emptyList()
+        lyricsMatch = ""
         viewModelScope.launch {
             val r = LyricsApi.fetch(t.title, t.author, t.duration)
             if (lyricsKey != key) return@launch
@@ -478,6 +481,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                 lyrics = emptyList()
                 lyricsMatch = ""
                 lyricsError = "没找到《${t.title}》的歌词，换个版本试试"
+                if (showLyrics) message = "没找到《${t.title}》的歌词"
             } else {
                 lyrics = r.lines
                 lyricsMatch = listOf(r.title, r.artist).filter { it.isNotBlank() }.joinToString(" · ")

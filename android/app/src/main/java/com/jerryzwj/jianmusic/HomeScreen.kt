@@ -1327,6 +1327,7 @@ private fun QueueSheet(vm: MusicViewModel, onDismiss: () -> Unit) {
 
 /* ------------------------------ 歌词（全屏） ------------------------------ */
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: () -> Unit) {
     BackHandler(onBack = onClose)
@@ -1341,7 +1342,7 @@ private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: (
     LaunchedEffect(track?.key) { vm.loadLyrics() }
 
     LaunchedEffect(current, lines.size) {
-        if (current >= 0) listState.animateScrollToItem((current - 4).coerceAtLeast(0))
+        if (current >= 0) listState.animateScrollToItem((current - 3).coerceAtLeast(0))
     }
 
     Surface(Modifier.fillMaxSize(), color = Bg) {
@@ -1400,6 +1401,7 @@ private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: (
                         Text(
                             when {
                                 vm.lyricsLoading -> "正在匹配歌词…"
+                                vm.lyricsError != null -> "没匹配到歌词，可点右上角重新匹配"
                                 vm.lyricsMatch.isNotBlank() -> "${track?.author.orEmpty()} · 词 ${vm.lyricsMatch} · lrc.cx"
                                 else -> "歌词来自 lrc.cx · 点任意一句可跳转"
                             },
@@ -1458,6 +1460,13 @@ private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: (
                                 color = TextDim,
                                 textAlign = TextAlign.Center,
                             )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "可以点重新匹配再试一次，或换个版本 / 别的 UP 主的同名视频",
+                                fontSize = 11.sp,
+                                color = TextDim.copy(alpha = 0.7f),
+                                textAlign = TextAlign.Center,
+                            )
                             Spacer(Modifier.height(14.dp))
                             Surface(
                                 onClick = { vm.loadLyrics(force = true) },
@@ -1476,9 +1485,48 @@ private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: (
                     } else {
                         LazyColumn(
                             state = listState,
-                            contentPadding = PaddingValues(top = 110.dp, bottom = 150.dp),
+                            contentPadding = PaddingValues(top = 24.dp, bottom = 150.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
+                            // 歌词头部：车机只镜像画面时也能看清是哪首歌
+                            stickyHeader(key = "lyric_title") {
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .background(Bg)
+                                        .padding(horizontal = 30.dp, vertical = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        track?.let { LyricsApi.displayTitle(it.title, it.author) } ?: "",
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TextMain,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        listOf(
+                                            track?.author.orEmpty(),
+                                            vm.lyricsMatch.takeIf { it.isNotBlank() }?.let { "词 $it" } ?: "词 未匹配",
+                                        ).filter { it.isNotBlank() }.joinToString(" · "),
+                                        fontSize = 11.5.sp,
+                                        color = TextDim,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(14.dp))
+                                    Box(
+                                        Modifier
+                                            .size(width = 26.dp, height = 1.dp)
+                                            .background(LineColor),
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                }
+                            }
                             itemsIndexed(lines) { index, line ->
                                 val active = index == current
                                 Text(

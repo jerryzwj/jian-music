@@ -1,12 +1,12 @@
 {
-  "versionCode": 8,
-  "versionName": "1.0.7",
-  "size": 9344691,
-  "md5": "01b7f4be9210f55d46eaf13e505e8587",
-  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.0.7/jian-music-1.0.7.apk",
-  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.0.7/jian-music-1.0.7.apk",
+  "versionCode": 9,
+  "versionName": "1.0.8",
+  "size": 9345739,
+  "md5": "19911226bfcc3a0a1bf44730ef068709",
+  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.0.8/jian-music-1.0.8.apk",
+  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.0.8/jian-music-1.0.8.apk",
   "mirrors": [
-    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.0.7/jian-music-1.0.7.apk"
+    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.0.8/jian-music-1.0.8.apk"
   ],
-  "notes": "1. 新增歌词：自动按「歌名 + 歌手」去 lrc.cx 匹配，逐行时间戳同步高亮。\n2. 点播放条上的封面或标题，直接进全屏歌词页；返回键退回播放。\n3. 歌词页全屏铺满：封面当底纹，当前句绿色加粗，自动滚到视线位置。\n4. 歌词页底部带完整播放控件：进度条、上一首 / 播放暂停 / 下一首、播放模式。\n5. 歌词页左下角就是歌曲列表，点开直接换歌，换完歌词自动重新匹配。\n6. 点任意一句歌词直接跳到那句的时间点。\n7. 播放条上的队列数量挪到图标右侧，不再压住列表图标。\n8. 夜间 / 白天两套主题，右上角太阳 / 月亮图标一键切换。"
+  "notes": "1. 歌词页顶部新增常驻标题：干净歌名 + UP 主 + 匹配到的歌词来源，滚动时不消失，投到车机也能看清是哪首。\n2. 修掉换歌时串词：切到新歌立刻清空上一首的歌词，先显示「正在匹配歌词…」，不再顶着旧歌词。\n3. 没匹配到歌词时给出提示：顶部说明 + 空白页提示换版本 / 点重新匹配，同时弹一条消息。\n4. 歌词页底部播放控件：进度条、上一首 / 播放暂停 / 下一首、播放模式。\n5. 歌词页左下角就是歌曲列表，直接换歌，换完自动重新匹配歌词。\n6. 播放条上的队列数量挪到图标右侧，不再压住列表图标。\n7. 点播放条封面或标题直接进全屏歌词，返回键退回。\n8. 夜间 / 白天两套主题。"
 }

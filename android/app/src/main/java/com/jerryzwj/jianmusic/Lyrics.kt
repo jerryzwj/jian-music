@@ -66,6 +66,9 @@ object LyricsApi {
             result
         }
 
+    /** 给界面用的干净歌名（去掉 UP 主署名、水词、P 序号） */
+    fun displayTitle(rawTitle: String, uploader: String): String = buildQuery(rawTitle, uploader).first
+
     /* ------------------------------ 查询词整理 ------------------------------ */
 
     /**
