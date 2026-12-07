@@ -31,7 +31,11 @@ Windows 下直接双击 `web/启动.bat`。端口、Cookie 在 `web/config.json`
 - 包名 `com.jerryzwj.jianmusic`，minSdk 26 / targetSdk 34，Kotlin + Compose + Media3。
 - 直接装 Release 包即可，无需本地服务。
 
-从 [Releases](https://github.com/jerryzwj/jian-music/releases) 下载最新 APK，或者装好之后在 App 内「关于 / 更新」里点检查更新。
+从 [Releases](https://github.com/jerryzwj/jian-music/releases) 下载最新 APK（当前 v1.0.2），或者装好之后在 App 内「关于 / 更新」里点检查更新。
+
+![首页与榜单](android/shots/home.png)
+
+![分 P 展开选 P](android/shots/parts.png)
 
 编译：
 
@@ -41,6 +45,8 @@ gradle -p android assembleRelease
 ```
 
 产物在 `android/app/build/outputs/apk/release/`。
+
+![关于与更新](android/shots/update.png)
 
 ## 应用内更新怎么工作
 
