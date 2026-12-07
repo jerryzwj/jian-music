@@ -30,12 +30,20 @@ Windows 下直接双击 `web/启动.bat`。端口、Cookie 在 `web/config.json`
 
 - 包名 `com.jerryzwj.jianmusic`，minSdk 26 / targetSdk 34，Kotlin + Compose + Media3。
 - 直接装 Release 包即可，无需本地服务。
+- 榜单 / 搜索 / 收藏 / 下载四个列表，搜索过的关键词会留一个「搜索」标签，切走之后点回来还是原结果。
+- 支持分 P：列表里展开选 P，下载时按整包把每个 P 都存成本地音轨。
+- 离线播放：下载落到 App 私有目录，播放时优先读本地文件，断网也能听。
+- 配色两套：默认夜间深色，可在「关于 / 更新」里切到白天亮色，状态栏图标跟着变。
 
-从 [Releases](https://github.com/jerryzwj/jian-music/releases) 下载最新 APK（当前 v1.0.2），或者装好之后在 App 内「关于 / 更新」里点检查更新。
+从 [Releases](https://github.com/jerryzwj/jian-music/releases) 下载最新 APK（当前 v1.0.4），或者装好之后在 App 内「关于 / 更新」里点检查更新。
 
 ![首页与榜单](android/shots/home.png)
 
 ![分 P 展开选 P](android/shots/parts.png)
+
+![本地下载与离线播放](android/shots/down_list.png)
+
+![白天模式](android/shots/light.png)
 
 编译：
 

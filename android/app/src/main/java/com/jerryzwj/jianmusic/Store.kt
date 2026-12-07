@@ -18,6 +18,11 @@ class Store(context: Context) {
         get() = sp.getInt("mode", 0)
         set(value) = sp.edit().putInt("mode", value).apply()
 
+    /** 深色（黑夜）模式，默认开；关掉就是白天浅色界面 */
+    var dark: Boolean
+        get() = sp.getBoolean("dark", true)
+        set(value) = sp.edit().putBoolean("dark", value).apply()
+
     fun queue(): List<Track> = decode(sp.getString("queue", null))
 
     fun saveQueue(list: List<Track>) = sp.edit().putString("queue", encode(list)).apply()

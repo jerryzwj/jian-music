@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import java.io.IOException
@@ -21,6 +22,7 @@ class BiliDataSourceFactory(private val api: BiliApi) : DataSource.Factory {
 private class BiliDataSource(private val api: BiliApi) : DataSource {
 
     private var upstream: HttpDataSource? = null
+    private var local: FileDataSource? = null
     private var dataSpec: DataSpec? = null
     private var transferListener: TransferListener? = null
 
@@ -30,6 +32,15 @@ private class BiliDataSource(private val api: BiliApi) : DataSource {
 
     override fun open(dataSpec: DataSpec): Long {
         this.dataSpec = dataSpec
+
+        // 下载过的音轨是本地 file://，交给文件数据源读，别走 B 站那套
+        if (dataSpec.uri.scheme == "file") {
+            val source = FileDataSource()
+            transferListener?.let { source.addTransferListener(it) }
+            local = source
+            return source.open(dataSpec)
+        }
+
         val bvid = dataSpec.uri.getQueryParameter("bvid") ?: throw IOException("缺少 bvid")
         val cid = dataSpec.uri.getQueryParameter("cid")?.toLongOrNull() ?: 0L
         return openWith(bvid, cid, dataSpec, false)
@@ -77,15 +88,19 @@ private class BiliDataSource(private val api: BiliApi) : DataSource {
         throw lastError ?: IOException("音频地址都不可用")
     }
 
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
-        upstream?.read(buffer, offset, length) ?: throw IOException("数据源尚未打开")
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        local?.let { return it.read(buffer, offset, length) }
+        return upstream?.read(buffer, offset, length) ?: throw IOException("数据源尚未打开")
+    }
 
     override fun getUri(): Uri? = dataSpec?.uri
 
     override fun close() {
         try {
+            local?.close()
             upstream?.close()
         } finally {
+            local = null
             upstream = null
             dataSpec = null
         }

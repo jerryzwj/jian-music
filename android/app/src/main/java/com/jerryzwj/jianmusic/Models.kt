@@ -31,7 +31,7 @@ data class Track(
     val key: String get() = "$bvid:$cid"
 }
 
-enum class Tab { RANK, FAV }
+enum class Tab { RANK, SEARCH, FAV, DOWN }
 
 /** 应用内更新的界面状态 */
 sealed interface UpdateUi {

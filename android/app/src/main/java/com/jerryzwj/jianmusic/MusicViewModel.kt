@@ -63,10 +63,27 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var mode by mutableStateOf(store.mode)
         private set
+    var dark by mutableStateOf(store.dark)
+        private set
     var controllerReady by mutableStateOf(false)
         private set
 
     var favorites by mutableStateOf(store.favorites())
+        private set
+
+    /** 最近一次搜索的关键词与结果，切到别的列表后还能原样切回来 */
+    var searchKeyword by mutableStateOf("")
+        private set
+    var searchResults by mutableStateOf<List<Song>>(emptyList())
+        private set
+
+    /* ------------------------------ 本地下载 ------------------------------ */
+
+    var downloads by mutableStateOf<List<Track>>(emptyList())
+        private set
+
+    /** bvid -> 0..1，下载中的条目在列表里显示百分比 */
+    var downloadProgress by mutableStateOf<Map<String, Float>>(emptyMap())
         private set
 
     /* ------------------------------ 应用内更新 ------------------------------ */
@@ -98,8 +115,17 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         connectPlayer()
+        downloads = Downloads.list(app)
+        Palette.dark = dark
         // 首屏直接铺榜单，不用用户先点一下
         if (songs.isEmpty() && tab == Tab.RANK) loadRanking()
+    }
+
+    fun toggleDark() {
+        dark = !dark
+        store.dark = dark
+        Palette.dark = dark
+        message = if (dark) "已切换到夜间模式" else "已切换到白天模式"
     }
 
     /* ------------------------------ 播放器连接 ------------------------------ */
@@ -170,6 +196,33 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         message = null
     }
 
+    fun loadDownloads() {
+        tab = Tab.DOWN
+        expanded = emptyMap()
+        downloads = Downloads.list(getApplication())
+        songs = downloads.map { track ->
+            Song(track.bvid, track.title, track.author, track.cover, track.duration, 0, 1)
+        }
+        heading = "本地下载"
+        subheading = if (songs.isEmpty()) {
+            "还没有下载，点列表里的下载按钮试试"
+        } else {
+            "共 ${songs.size} 首 · ${formatSize(Downloads.totalSize(getApplication()))} · 离线也能听"
+        }
+        message = null
+    }
+
+    /** 从收藏 / 下载切回上次的搜索结果，不重新请求 */
+    fun showSearch() {
+        if (searchResults.isEmpty() && searchKeyword.isBlank()) return
+        tab = Tab.SEARCH
+        expanded = emptyMap()
+        songs = searchResults
+        heading = "搜索「$searchKeyword」"
+        subheading = "结果来自哔哩哔哩视频 · ${searchResults.size} 条"
+        message = null
+    }
+
     fun search(rawKeyword: String) {
         val keyword = rawKeyword.trim()
         if (keyword.isEmpty()) return
@@ -182,13 +235,15 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
-        tab = Tab.RANK
+        tab = Tab.SEARCH
         loading = true
         expanded = emptyMap()
+        searchKeyword = keyword
         viewModelScope.launch {
             try {
                 val list = withContext(Dispatchers.IO) { api.search(keyword) }
                 songs = list
+                searchResults = list
                 heading = "搜索「$keyword」"
                 subheading = "结果来自哔哩哔哩视频 · ${list.size} 条"
                 if (list.isEmpty()) message = "没有搜到相关视频"
@@ -196,6 +251,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 message = e.message ?: "搜索失败"
                 songs = emptyList()
+                searchResults = emptyList()
             } finally {
                 loading = false
             }
@@ -250,12 +306,19 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun updateParts(bvid: String, count: Int) {
         songs = songs.map { if (it.bvid == bvid) it.copy(parts = count) else it }
+        searchResults = searchResults.map { if (it.bvid == bvid) it.copy(parts = count) else it }
     }
 
     /* ------------------------------ 点歌 ------------------------------ */
 
     /** 行点击：多 P 展开分 P，单 P 直接播 */
     fun onSongClick(song: Song) {
+        // 下载页的条目直接用本地文件起播，不用再联网解析
+        if (tab == Tab.DOWN) {
+            val index = downloads.indexOfFirst { it.bvid == song.bvid }
+            if (index >= 0) playList(downloads, index)
+            return
+        }
         if (expanded.containsKey(song.bvid)) {
             expanded = expanded - song.bvid
             return
@@ -459,6 +522,86 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         message = null
     }
 
+    fun hint(text: String) {
+        message = text
+    }
+
+    /* ------------------------------ 下载 ------------------------------ */
+
+    fun isDownloaded(song: Song): Boolean = downloads.any { it.bvid == song.bvid }
+
+    fun isDownloaded(track: Track): Boolean = Downloads.has(getApplication(), track)
+
+    /** 多分 P 的视频整包下载：每 P 一条音轨，进度按 P 数折算成整体百分比 */
+    fun startDownload(song: Song) {
+        if (downloadProgress.containsKey(song.bvid)) return
+        val app = getApplication<Application>()
+        val main = Handler(Looper.getMainLooper())
+
+        viewModelScope.launch {
+            main.post { downloadProgress = downloadProgress + (song.bvid to 0f) }
+            try {
+                val parts = withContext(Dispatchers.IO) { api.pages(song.bvid) }
+                val tracks = if (parts.size > 1) {
+                    parts.map { part ->
+                        Track(
+                            bvid = song.bvid,
+                            cid = part.cid,
+                            title = part.part.ifBlank { song.title },
+                            author = song.author,
+                            cover = song.cover,
+                            duration = part.duration,
+                        )
+                    }
+                } else {
+                    listOf(
+                        Track(
+                            bvid = song.bvid,
+                            cid = parts.firstOrNull()?.cid ?: 0L,
+                            title = song.title,
+                            author = song.author,
+                            cover = song.cover,
+                            duration = song.duration,
+                        ),
+                    )
+                }
+
+                var done = 0
+                for (track in tracks) {
+                    if (!Downloads.has(app, track)) {
+                        withContext(Dispatchers.IO) {
+                            Downloads.download(app, track) { part ->
+                                val base = done.toFloat() / tracks.size
+                                val value = (base + part / tracks.size).coerceIn(0f, 1f)
+                                main.post { downloadProgress = downloadProgress + (song.bvid to value) }
+                            }
+                        }
+                    }
+                    done++
+                }
+
+                val local = Downloads.list(app)
+                main.post {
+                    downloads = local
+                    message = if (tracks.size > 1) "已下载 ${tracks.size} 个分 P" else "已下载到本地"
+                    if (tab == Tab.DOWN) loadDownloads()
+                }
+            } catch (e: Exception) {
+                main.post { message = "下载失败：${e.message}" }
+            } finally {
+                main.post { downloadProgress = downloadProgress - song.bvid }
+            }
+        }
+    }
+
+    fun removeDownload(song: Song) {
+        val app = getApplication<Application>()
+        Downloads.removeByBvid(app, song.bvid)
+        downloads = Downloads.list(app)
+        message = "已删除本地文件"
+        if (tab == Tab.DOWN) loadDownloads()
+    }
+
     /* ------------------------------ 应用内更新 ------------------------------ */
 
     fun checkUpdate() {
@@ -518,9 +661,10 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun Track.toMediaItem(): MediaItem {
         val artwork = cover.takeIf { it.isNotEmpty() }?.let { Uri.parse(it) }
-        return MediaItem.Builder()
+        // 下载过的音轨直接播本地文件，断网也能听
+        val local = Downloads.file(getApplication(), this)
+        val builder = MediaItem.Builder()
             .setMediaId(key)
-            .setUri(Uri.parse("bili://audio?bvid=$bvid&cid=$cid"))
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(title)
@@ -528,6 +672,17 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                     .setArtworkUri(artwork)
                     .build(),
             )
-            .build()
+        return if (local.length() > 0) {
+            builder.setUri(Uri.fromFile(local)).setMimeType("audio/mp4").build()
+        } else {
+            builder.setUri(Uri.parse("bili://audio?bvid=$bvid&cid=$cid")).build()
+        }
+    }
+
+    private fun formatSize(bytes: Long): String = when {
+        bytes >= 1024L * 1024 * 1024 -> "%.1f GB".format(bytes / 1024.0 / 1024 / 1024)
+        bytes >= 1024L * 1024 -> "%.1f MB".format(bytes / 1024.0 / 1024)
+        bytes >= 1024L -> "%.0f KB".format(bytes / 1024.0)
+        else -> "$bytes B"
     }
 }

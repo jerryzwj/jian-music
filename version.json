@@ -1,12 +1,12 @@
 {
-  "versionCode": 3,
-  "versionName": "1.0.2",
-  "size": 9290966,
-  "md5": "e45bd8c9830deb4471a3adaacd7c6387",
-  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.0.2/jian-music-1.0.2.apk",
-  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.0.2/jian-music-1.0.2.apk",
+  "versionCode": 5,
+  "versionName": "1.0.4",
+  "size": 9308558,
+  "md5": "36fa28a9c0be4e2e19bf1c74e881509e",
+  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.0.4/jian-music-1.0.4.apk",
+  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.0.4/jian-music-1.0.4.apk",
   "mirrors": [
-    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.0.2/jian-music-1.0.2.apk"
+    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.0.4/jian-music-1.0.4.apk"
   ],
-  "notes": "1. 修复播放偶发 403：桌面 UA + 播放地址不带指纹 Cookie + 主备 CDN 逐个重试。\n2. 新增匿名指纹（buvid）与 -352 风控自动重试，榜单/搜索不再空列表。\n3. 封面统一走带 Referer 的图片请求，http 升级为 https，不再出现空方块。\n4. 搜索框与搜索按钮统一 46dp 等高，「关于 / 更新」改为圆角胶囊按钮。\n5. 压缩顶部留白，Logo 与标题整体上移。\n6. 更新检查结果旁边加了「再检查」，不用重启 App 就能重试。"
+  "notes": "1. 新增夜间 / 白天两套主题，在关于面板里切换，状态栏图标跟着变。\n2. 新增离线下载：单个视频或整包分 P 都能存到本地，断网也能听。\n3. 新增「下载」列表，显示占用体积，可单个删除；播放优先读本地文件。\n4. 搜索过的关键词会留下「搜索」标签，切到收藏/下载后能一键切回原结果。\n5. 修复本地文件走网络数据源导致的「缺少 bvid」播放失败。"
 }

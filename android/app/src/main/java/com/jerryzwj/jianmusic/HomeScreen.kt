@@ -12,6 +12,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +53,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -156,11 +160,17 @@ fun HomeScreen(vm: MusicViewModel) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TabChip("热门", vm.tab == Tab.RANK) { vm.loadRanking() }
+                // 搜索过的关键词留着，切到收藏/下载后还能点回来
+                if (vm.searchKeyword.isNotBlank()) {
+                    TabChip("搜索", vm.tab == Tab.SEARCH) { vm.showSearch() }
+                }
                 TabChip("收藏 ${vm.favorites.size}", vm.tab == Tab.FAV) { vm.loadFavorites() }
+                TabChip("下载 ${vm.downloads.size}", vm.tab == Tab.DOWN) { vm.loadDownloads() }
             }
 
             Box(Modifier.weight(1f)) {
@@ -185,6 +195,7 @@ fun HomeScreen(vm: MusicViewModel) {
 private fun emptyText(vm: MusicViewModel): String = when {
     vm.message != null -> vm.message!!
     vm.tab == Tab.FAV -> "还没有收藏，点歌单里的爱心试试"
+    vm.tab == Tab.DOWN -> "还没有下载，点列表里的下载按钮试试"
     else -> "没有找到相关内容"
 }
 
@@ -378,24 +389,65 @@ private fun SongRow(vm: MusicViewModel, index: Int, song: Song) {
 
             Text(fmtTime(song.duration.toLong()), fontSize = 11.5.sp, color = TextDim)
 
-            IconButton(onClick = { vm.toggleFavorite(song) }, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    painterResource(if (favorite) R.drawable.ic_heart_fill else R.drawable.ic_heart),
-                    contentDescription = "收藏",
-                    tint = if (favorite) Brand else TextDim,
-                    modifier = Modifier.size(17.dp),
-                )
-            }
-            IconButton(
-                onClick = { vm.addToQueue(song.toTrack()) },
-                modifier = Modifier.size(34.dp),
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_add),
-                    contentDescription = "加入队列",
-                    tint = TextDim,
-                    modifier = Modifier.size(17.dp),
-                )
+            if (vm.tab == Tab.DOWN) {
+                IconButton(onClick = { vm.removeDownload(song) }, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        painterResource(R.drawable.ic_delete),
+                        contentDescription = "删除下载",
+                        tint = TextDim,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            } else {
+                val progress = vm.downloadProgress[song.bvid]
+                val downloaded = vm.isDownloaded(song)
+                when {
+                    progress != null -> Text(
+                        "${(progress * 100).toInt()}%",
+                        fontSize = 10.5.sp,
+                        color = Brand,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(38.dp),
+                    )
+
+                    else -> IconButton(
+                        onClick = {
+                            if (downloaded) {
+                                vm.hint("已在本地，「下载」列表里可以删除")
+                            } else {
+                                vm.startDownload(song)
+                            }
+                        },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            painterResource(if (downloaded) R.drawable.ic_check else R.drawable.ic_download),
+                            contentDescription = "下载",
+                            tint = if (downloaded) Brand else TextDim,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                }
+
+                IconButton(onClick = { vm.toggleFavorite(song) }, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        painterResource(if (favorite) R.drawable.ic_heart_fill else R.drawable.ic_heart),
+                        contentDescription = "收藏",
+                        tint = if (favorite) Brand else TextDim,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+                IconButton(
+                    onClick = { vm.addToQueue(song.toTrack()) },
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_add),
+                        contentDescription = "加入队列",
+                        tint = TextDim,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
         }
 
@@ -613,7 +665,7 @@ private fun PlayButton(vm: MusicViewModel) {
         Modifier
             .size(42.dp)
             .clip(CircleShape)
-            .background(Color.White)
+            .background(TextMain)
             .clickable { vm.togglePlay() },
         contentAlignment = Alignment.Center,
     ) {
@@ -789,6 +841,30 @@ private fun AboutSheet(vm: MusicViewModel, onDismiss: () -> Unit) {
             )
 
             Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("深色模式", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (vm.dark) "现在是黑夜界面，关掉切到白天" else "现在是白天界面，打开切回黑夜",
+                        fontSize = 12.sp,
+                        color = TextDim,
+                    )
+                }
+                Switch(
+                    checked = vm.dark,
+                    onCheckedChange = { vm.toggleDark() },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = OnBrand,
+                        checkedTrackColor = Brand,
+                        uncheckedThumbColor = TextDim,
+                        uncheckedTrackColor = Surface2,
+                        uncheckedBorderColor = LineColor,
+                    ),
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
             Text("应用更新", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
             Spacer(Modifier.height(8.dp))
 
@@ -860,7 +936,7 @@ private fun AboutSheet(vm: MusicViewModel, onDismiss: () -> Unit) {
                 }
 
                 is UpdateUi.Failed -> Column {
-                    Text(ui.reason, fontSize = 12.5.sp, color = Color(0xFFFF7A7A))
+                    Text(ui.reason, fontSize = 12.5.sp, color = Color(0xFFE5484D))
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { vm.checkUpdate() },
