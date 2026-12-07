@@ -42,8 +42,9 @@ object Update {
     )
 
     /**
-     * 拉清单。凡是比本机新的立刻返回，避免镜像缓存停在旧版本时漏掉真更新；
-     * 都没有更新的就返回版本号最大的那份（用来提示「已是最新」）。
+     * 拉清单。只要某条镜像报出比本机更新的版本就立刻返回；
+     * 否则把 5 条都比一遍，取版本号最大的（镜像边缘缓存常常还停在旧版本，
+     * 只看第一条会误判「已是最新」或者拿着旧 md5 去校验新包）。
      */
     fun check(currentCode: Int): Info? {
         var lastError: Exception? = null
@@ -57,7 +58,7 @@ object Update {
             }
             if (info != null && info.apkUrls.isNotEmpty()) {
                 got.add(info)
-                if (info.versionCode >= currentCode) return info
+                if (info.versionCode > currentCode) return info
             }
         }
         got.maxByOrNull { it.versionCode }?.let { return it }
