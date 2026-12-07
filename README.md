@@ -36,14 +36,21 @@ Windows 下直接双击 `web/启动.bat`。端口、Cookie 在 `web/config.json`
 - 配色两套：默认夜间深色，右上角太阳 / 月亮图标一键切到白天亮色，状态栏图标跟着变。
 - 播放队列：点队列按钮直接滚到正在播放那首并高亮标「播放中」。
 - 进度条自绘：细轨 + 弹性圆钮，拖拽跟手，支持点哪跳哪。
+- 歌词：自动按「歌名 + 歌手」去 [lrc.cx](https://api.lrc.cx) 匹配，逐行时间戳同步高亮，当前句自动滚到视线位置。
+- 点播放条上的封面或标题直接进全屏歌词页；歌词页底部是完整播放控件（进度、上一首 / 播放暂停 / 下一首、播放模式），左下角就是歌曲列表，点开换歌、歌词自动重新匹配；点任意一句歌词跳到那句。
+- 接口说明：文档里的 `/api/v1/lyrics/single` 已 404，实际用 `/jsonapi`（带匹配分的多候选 JSON）挑最优，再退回 `/lyrics`（纯 LRC）。
 
-从 [Releases](https://github.com/jerryzwj/jian-music/releases) 下载最新 APK（当前 v1.0.6），或者装好之后在 App 内「关于 / 更新」里点检查更新。
+从 [Releases](https://github.com/jerryzwj/jian-music/releases) 下载最新 APK（当前 v1.0.7），或者装好之后在 App 内「关于 / 更新」里点检查更新。
 
 ![首页与榜单](android/shots/home.png)
 
 ![列表内展开分 P](android/shots/parts_151_open.png)
 
 ![播放队列定位到正在播放](android/shots/queue_reopen.png)
+
+![全屏歌词与播放控件](android/shots/lyrics_full.png)
+
+![歌词页直接换歌](android/shots/lyrics_queue.png)
 
 ![本地下载与离线播放](android/shots/down_list.png)
 

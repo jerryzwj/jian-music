@@ -1,6 +1,7 @@
 package com.jerryzwj.jianmusic
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -78,8 +80,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -139,6 +143,7 @@ fun HomeScreen(vm: MusicViewModel) {
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = Bg,
         bottomBar = {
@@ -214,6 +219,12 @@ fun HomeScreen(vm: MusicViewModel) {
                     else -> SongList(vm, listState)
                 }
             }
+        }
+    }
+
+        // 歌词铺满整屏，盖住列表和播放条
+        if (vm.showLyrics) {
+            LyricsScreen(vm, onClose = { vm.closeLyrics() }, onOpenQueue = { showQueue = true })
         }
     }
 
@@ -997,7 +1008,7 @@ private fun PlayerBar(vm: MusicViewModel, onOpenQueue: () -> Unit) {
     val track = vm.currentTrack
     // 流体云式胶囊：默认展开，点标题行收成一条小胶囊
     var expanded by remember { mutableStateOf(true) }
-    val chevron by animateFloatAsState(if (expanded) (-90f) else 90f, label = "chevron")
+    val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
 
     Box(
         Modifier
@@ -1019,42 +1030,56 @@ private fun PlayerBar(vm: MusicViewModel, onOpenQueue: () -> Unit) {
                 .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         ) {
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded },
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Disc(track?.cover.orEmpty(), vm.isPlaying)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        track?.title ?: "还没有开始播放",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextMain,
-                    )
-                    Text(
-                        track?.author?.ifBlank { "哔哩哔哩" } ?: "从热门或搜索结果里挑一首",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontSize = 11.sp,
-                        color = TextDim,
-                    )
+                // 封面 + 标题整块点开歌词
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { vm.openLyrics() },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Disc(track?.cover.orEmpty(), vm.isPlaying)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            track?.title ?: "还没有开始播放",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextMain,
+                        )
+                        Text(
+                            track?.author?.ifBlank { "哔哩哔哩" } ?: "从热门或搜索结果里挑一首",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 11.sp,
+                            color = TextDim,
+                        )
+                    }
                 }
 
-                if (expanded) {
+                // 小箭头单独负责收起 / 展开，不再和标题抢点击
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable { expanded = !expanded },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
-                        painterResource(R.drawable.ic_next),
-                        contentDescription = "收起播放条",
+                        painterResource(R.drawable.ic_chevron_down),
+                        contentDescription = if (expanded) "收起播放条" else "展开播放条",
                         tint = TextDim,
                         modifier = Modifier
                             .size(14.dp)
                             .rotate(chevron),
                     )
-                    Spacer(Modifier.width(10.dp))
                 }
+                Spacer(Modifier.width(2.dp))
 
                 IconButton(onClick = { vm.previous() }, modifier = Modifier.size(34.dp)) {
                     Icon(painterResource(R.drawable.ic_prev), "上一首", tint = TextDim, modifier = Modifier.size(18.dp))
@@ -1095,23 +1120,37 @@ private fun PlayerBar(vm: MusicViewModel, onOpenQueue: () -> Unit) {
                                 modifier = Modifier.size(17.dp),
                             )
                         }
-                        IconButton(onClick = onOpenQueue, modifier = Modifier.size(34.dp)) {
-                            Box {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { vm.openLyrics() }, modifier = Modifier.size(34.dp)) {
                                 Icon(
-                                    painterResource(R.drawable.ic_queue),
-                                    "播放队列",
-                                    tint = TextDim,
-                                    modifier = Modifier.size(19.dp),
+                                    painterResource(R.drawable.ic_lyric),
+                                    "歌词",
+                                    tint = if (vm.lyrics.isNotEmpty()) Brand else TextDim,
+                                    modifier = Modifier.size(18.dp),
                                 )
-                                if (vm.queue.isNotEmpty()) {
-                                    Box(
-                                        Modifier
-                                            .align(Alignment.TopEnd)
-                                            .offset(x = 5.dp, y = (-3).dp)
-                                            .background(Brand, RoundedCornerShape(50))
-                                            .padding(horizontal = 4.dp, vertical = 0.dp),
-                                    ) {
-                                        Text("${vm.queue.size}", fontSize = 8.5.sp, color = OnBrand)
+                            }
+                            // 数量直接排在图标右侧，不再压在图标上
+                            IconButton(
+                                onClick = onOpenQueue,
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .widthIn(min = 36.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_queue),
+                                        "播放队列",
+                                        tint = TextDim,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                    if (vm.queue.isNotEmpty()) {
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            if (vm.queue.size > 999) "999+" else "${vm.queue.size}",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Brand,
+                                        )
                                     }
                                 }
                             }
@@ -1286,6 +1325,288 @@ private fun QueueSheet(vm: MusicViewModel, onDismiss: () -> Unit) {
     }
 }
 
+/* ------------------------------ 歌词（全屏） ------------------------------ */
+
+@Composable
+private fun LyricsScreen(vm: MusicViewModel, onClose: () -> Unit, onOpenQueue: () -> Unit) {
+    BackHandler(onBack = onClose)
+
+    val listState = rememberLazyListState()
+    val lines = vm.lyrics
+    val track = vm.currentTrack
+    val total = if (vm.durationMs > 0) vm.durationMs else ((track?.duration ?: 0) * 1000L)
+    val current = if (lines.isEmpty()) -1
+    else lines.indexOfLast { it.timeMs <= vm.positionMs + 120 }.coerceAtLeast(0)
+
+    LaunchedEffect(track?.key) { vm.loadLyrics() }
+
+    LaunchedEffect(current, lines.size) {
+        if (current >= 0) listState.animateScrollToItem((current - 4).coerceAtLeast(0))
+    }
+
+    Surface(Modifier.fillMaxSize(), color = Bg) {
+        Box(Modifier.fillMaxSize()) {
+            // 封面当背景底纹，压得很淡
+            if (track?.cover?.isNotBlank() == true) {
+                AsyncImage(
+                    model = track.cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(0.16f),
+                )
+                Box(Modifier.fillMaxSize().background(Bg.copy(alpha = 0.82f)))
+            }
+
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+            ) {
+                // 顶栏
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 6.dp, end = 8.dp, top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .clickable { onClose() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_back),
+                            contentDescription = "返回",
+                            tint = TextMain,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            track?.title ?: "还没有开始播放",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextMain,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            when {
+                                vm.lyricsLoading -> "正在匹配歌词…"
+                                vm.lyricsMatch.isNotBlank() -> "${track?.author.orEmpty()} · 词 ${vm.lyricsMatch} · lrc.cx"
+                                else -> "歌词来自 lrc.cx · 点任意一句可跳转"
+                            },
+                            fontSize = 11.sp,
+                            color = TextDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(onClick = { vm.loadLyrics(force = true) }, modifier = Modifier.size(38.dp)) {
+                        Icon(
+                            painterResource(R.drawable.ic_refresh),
+                            "重新匹配",
+                            tint = TextDim,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                }
+
+                // 歌词区
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) {
+                    val hasLines = lines.isNotEmpty()
+
+                    if (!hasLines && vm.lyricsLoading) {
+                        Column(
+                            Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            CircularProgressIndicator(color = Brand, strokeWidth = 2.5.dp, modifier = Modifier.size(24.dp))
+                            Spacer(Modifier.height(12.dp))
+                            Text("正在找歌词…", fontSize = 12.sp, color = TextDim)
+                        }
+                    } else if (!hasLines) {
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 36.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_lyric),
+                                contentDescription = null,
+                                tint = TextDim.copy(alpha = 0.45f),
+                                modifier = Modifier.size(36.dp),
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                vm.lyricsError ?: "这首歌暂时没有歌词",
+                                fontSize = 13.sp,
+                                color = TextDim,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Surface(
+                                onClick = { vm.loadLyrics(force = true) },
+                                shape = RoundedCornerShape(50),
+                                color = Brand.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, Brand.copy(alpha = 0.4f)),
+                            ) {
+                                Text(
+                                    "重新匹配",
+                                    fontSize = 12.sp,
+                                    color = Brand,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(top = 110.dp, bottom = 150.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            itemsIndexed(lines) { index, line ->
+                                val active = index == current
+                                Text(
+                                    line.text,
+                                    fontSize = if (active) 18.sp else 14.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) Brand else TextDim.copy(alpha = 0.85f),
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = if (active) 28.sp else 22.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (total > 0) vm.seekToFraction(line.timeMs.toFloat() / total)
+                                        }
+                                        .padding(horizontal = 30.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                        // 上下边缘淡出，避免歌词被硬切
+                        Box(
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(30.dp)
+                                .background(Brush.verticalGradient(listOf(Bg, Bg.copy(alpha = 0f)))),
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(36.dp)
+                                .background(Brush.verticalGradient(listOf(Bg.copy(alpha = 0f), Bg))),
+                        )
+                    }
+                }
+
+                // 播放控件：进度 + 上一首 / 播放暂停 / 下一首
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 22.dp, end = 22.dp, bottom = 6.dp),
+                ) {
+                    ProgressBlock(
+                        total = { total },
+                        position = { vm.positionMs },
+                        onSeek = { vm.seekToFraction(it) },
+                    )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // 歌曲列表
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onOpenQueue() }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_queue),
+                                "歌曲列表",
+                                tint = TextDim,
+                                modifier = Modifier.size(19.dp),
+                            )
+                            if (vm.queue.isNotEmpty()) {
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    if (vm.queue.size > 999) "999+" else "${vm.queue.size}",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Brand,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { vm.previous() }, modifier = Modifier.size(46.dp)) {
+                            Icon(
+                                painterResource(R.drawable.ic_prev),
+                                "上一首",
+                                tint = TextDim,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(18.dp))
+                        PlayButton(vm)
+                        Spacer(Modifier.width(18.dp))
+                        IconButton(onClick = { vm.next() }, modifier = Modifier.size(46.dp)) {
+                            Icon(
+                                painterResource(R.drawable.ic_next),
+                                "下一首",
+                                tint = TextDim,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        // 播放模式，和左下的列表对称
+                        IconButton(onClick = { vm.cycleMode() }, modifier = Modifier.size(46.dp)) {
+                            Icon(
+                                painterResource(
+                                    when (vm.mode) {
+                                        1 -> R.drawable.ic_repeat
+                                        2 -> R.drawable.ic_shuffle
+                                        else -> R.drawable.ic_repeat
+                                    },
+                                ),
+                                "播放模式",
+                                tint = if (vm.mode == 0) TextDim else Brand,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        "${lines.size} 句 · 点击歌词可跳转",
+                        fontSize = 10.5.sp,
+                        color = TextDim.copy(alpha = 0.6f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
 /* ------------------------------ 关于 / 更新 ------------------------------ */
 
 @OptIn(ExperimentalMaterial3Api::class)

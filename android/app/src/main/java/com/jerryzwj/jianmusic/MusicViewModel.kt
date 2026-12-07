@@ -71,6 +71,21 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     var controllerReady by mutableStateOf(false)
         private set
 
+    /* ------------------------------ 歌词 ------------------------------ */
+
+    var showLyrics by mutableStateOf(false)
+        private set
+    var lyrics by mutableStateOf<List<LrcLine>>(emptyList())
+        private set
+    var lyricsLoading by mutableStateOf(false)
+        private set
+    var lyricsError by mutableStateOf<String?>(null)
+        private set
+    /** 实际匹配到的「歌名 · 歌手」，面板顶部显示，方便判断是不是串歌了 */
+    var lyricsMatch by mutableStateOf("")
+        private set
+    private var lyricsKey = ""
+
     var favorites by mutableStateOf(store.favorites())
         private set
 
@@ -432,8 +447,46 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun cycleMode() {
-        mode = when (mode) {
+    /* ------------------------------ 歌词 ------------------------------ */
+
+    fun openLyrics() {
+        if (currentTrack == null) {
+            message = "先挑一首歌再来看歌词"
+            return
+        }
+        showLyrics = true
+        loadLyrics()
+    }
+
+    fun closeLyrics() {
+        showLyrics = false
+    }
+
+    /** 拉当前这首的歌词；同一首已经拉到就复用 */
+    fun loadLyrics(force: Boolean = false) {
+        val t = currentTrack ?: return
+        val key = t.key
+        if (!force && key == lyricsKey && lyrics.isNotEmpty()) return
+        lyricsKey = key
+        lyricsLoading = true
+        lyricsError = null
+        viewModelScope.launch {
+            val r = LyricsApi.fetch(t.title, t.author, t.duration)
+            if (lyricsKey != key) return@launch
+            lyricsLoading = false
+            if (r == null) {
+                lyrics = emptyList()
+                lyricsMatch = ""
+                lyricsError = "没找到《${t.title}》的歌词，换个版本试试"
+            } else {
+                lyrics = r.lines
+                lyricsMatch = listOf(r.title, r.artist).filter { it.isNotBlank() }.joinToString(" · ")
+                lyricsError = null
+            }
+        }
+    }
+
+    fun cycleMode() {        mode = when (mode) {
             0 -> 1
             1 -> 2
             else -> 0
