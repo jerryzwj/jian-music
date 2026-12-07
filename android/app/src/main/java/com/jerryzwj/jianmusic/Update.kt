@@ -24,7 +24,6 @@ object Update {
         "https://github.com/$REPO/releases/latest/download/version.json",
         "https://cdn.jsdelivr.net/gh/$REPO@main/version.json",
         RAW,
-        "https://raw.gitmirror.com/$REPO/main/version.json",
     )
 
     private val client = OkHttpClient.Builder()
