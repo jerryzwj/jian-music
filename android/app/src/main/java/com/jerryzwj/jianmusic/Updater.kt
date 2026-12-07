@@ -49,7 +49,12 @@ object Updater {
     }
 
     private fun downloadOne(url: String, out: File, onProgress: (Long, Long) -> Unit) {
-        val request = Request.Builder().url(url).header("User-Agent", BiliApi.UA).build()
+        // 带上时间戳，绕开 GitHub / 镜像 CDN 对旧 APK 的边缘缓存
+        val bust = url + if (url.contains('?')) "&t=" else "?t="
+        val request = Request.Builder()
+            .url(bust + System.currentTimeMillis())
+            .header("User-Agent", BiliApi.UA)
+            .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val body = response.body ?: throw IOException("没有响应内容")
