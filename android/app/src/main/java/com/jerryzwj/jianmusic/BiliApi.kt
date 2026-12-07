@@ -2,6 +2,7 @@ package com.jerryzwj.jianmusic
 
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -19,7 +20,7 @@ class BiliApi {
 
     companion object {
         const val UA =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         const val REFERER = "https://www.bilibili.com/"
 
         private val MIXIN = intArrayOf(
@@ -42,22 +43,68 @@ class BiliApi {
     private var wbiAt = 0L
 
     /** 音频直链缓存：key = "bvid:cid"，直链约 2 小时有效，这里 5 分钟就刷新一次 */
-    private val audioCache = HashMap<String, Pair<String, Long>>()
+    private val audioCache = HashMap<String, Pair<List<String>, Long>>()
 
     /* ------------------------------ 基础请求 ------------------------------ */
 
+    private var cookie = ""
+    private var cookieAt = 0L
+
+    /**
+     * 不带 buvid 的裸请求会被风控挡成 -352（榜单、搜索都会），
+     * 所以先用 finger/spi 拿一对 buvid3 / buvid4 当匿名指纹。
+     */
+    @Synchronized
+    private fun cookie(): String {
+        if (cookie.isNotEmpty() && System.currentTimeMillis() - cookieAt < 3_600_000L) return cookie
+        val json = runCatching {
+            JSONObject(raw("https://api.bilibili.com/x/frontend/finger/spi", ""))
+        }.getOrNull()
+        val data = json?.optJSONObject("data")
+        val b3 = data?.optString("b_3").orEmpty()
+        val b4 = data?.optString("b_4").orEmpty()
+        cookie = buildString {
+            if (b3.isNotEmpty()) append("buvid3=").append(b3).append("; ")
+            if (b4.isNotEmpty()) append("buvid4=").append(b4).append("; ")
+            append("b_nut=").append((System.currentTimeMillis() / 1000).toString())
+        }
+        cookieAt = System.currentTimeMillis()
+        return cookie
+    }
+
+    @Synchronized
+    private fun resetCookie() {
+        cookie = ""
+        cookieAt = 0L
+    }
+
     private fun get(url: String): JSONObject {
-        val request = Request.Builder()
+        var body = raw(url, cookie())
+        // 指纹过期时 B 站会回 -352，换一份 buvid 再试一次
+        if (body.contains("\"code\":-352") || body.contains("\"code\":-412")) {
+            resetCookie()
+            body = raw(url, cookie())
+        }
+        if (body.isBlank()) throw IOException("接口返回为空")
+        return JSONObject(body)
+    }
+
+    private fun raw(url: String, cookieValue: String): String {
+        val builder = Request.Builder()
             .url(url)
             .header("User-Agent", UA)
             .header("Referer", REFERER)
             .header("Origin", "https://www.bilibili.com")
-            .build()
+        if (cookieValue.isNotEmpty()) builder.header("Cookie", cookieValue)
+        val request = builder.build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            if (!response.isSuccessful) {
+                Log.w("BiliApi", "HTTP ${response.code} $url")
+                throw IOException("HTTP ${response.code}")
+            }
             val body = response.body?.string().orEmpty()
-            if (body.isBlank()) throw IOException("接口返回为空")
-            return JSONObject(body)
+            Log.d("BiliApi", "${url.take(96)} -> ${body.take(160)}")
+            return body
         }
     }
 
@@ -92,9 +139,13 @@ class BiliApi {
         return "$query&w_rid=${md5(query + mixin)}"
     }
 
-    private fun wbiGet(path: String, params: Map<String, Any>): JSONObject {
+    private fun wbiGet(path: String, params: Map<String, Any>, useCookie: Boolean = true): JSONObject {
         val (img, sub) = wbiKeys()
-        return get("https://api.bilibili.com$path?${sign(params, img, sub)}")
+        val url = "https://api.bilibili.com$path?${sign(params, img, sub)}"
+        // playurl 不带 buvid 反而更稳：带上 b 站会把直链绑到这份指纹上，某些 CDN 节点会 403
+        val body = raw(url, if (useCookie) cookie() else "")
+        if (body.isBlank()) throw IOException("接口返回为空")
+        return JSONObject(body)
     }
 
     /* ------------------------------ 数据整形 ------------------------------ */
@@ -109,6 +160,8 @@ class BiliApi {
     private fun coverOf(pic: String): String = when {
         pic.isBlank() -> ""
         pic.startsWith("//") -> "https:$pic"
+        // B 站封面常见 http://i0.hdslb.com，targetSdk 34 默认禁明文，统一提到 https
+        pic.startsWith("http://") -> "https://" + pic.removePrefix("http://")
         else -> pic
     }
 
@@ -167,7 +220,10 @@ class BiliApi {
     /** 音乐区排行榜 */
     fun ranking(): List<Song> {
         val json = get("https://api.bilibili.com/x/web-interface/ranking/v2?rid=3&type=all")
-        val list = json.optJSONObject("data")?.optJSONArray("list") ?: return emptyList()
+        val code = json.optInt("code", -1)
+        if (code != 0) throw IOException("榜单接口 ${code}：${json.optString("message")}")
+        val list = json.optJSONObject("data")?.optJSONArray("list")
+        if (list == null || list.length() == 0) throw IOException("榜单接口没返回数据")
         val songs = ArrayList<Song>()
         list.forEachObject { obj ->
             val duration = obj.optInt("duration")
@@ -225,10 +281,12 @@ class BiliApi {
 
     /**
      * 解析 DASH 音频直链，取最高音质。
+     * 返回 baseUrl + backup_url 一组候选：B 站会给多个 CDN 节点，
+     * 有的节点（比如 hw）对某些 IP 直接 403，必须能换下一个。
      * 403（直链过期）时调用方传 force = true 重新解析。
      */
     @Synchronized
-    fun audioUrl(bvid: String, cid: Long, force: Boolean = false): String {
+    fun audioUrls(bvid: String, cid: Long, force: Boolean = false): List<String> {
         // 队列里没解析过的条目 cid 为 0，这里兜底取第一 P
         val realCid = if (cid > 0) cid else pages(bvid).firstOrNull()?.cid
             ?: throw IOException("没有可播放的分 P")
@@ -239,22 +297,42 @@ class BiliApi {
         val json = wbiGet(
             "/x/player/wbi/playurl",
             mapOf("bvid" to bvid, "cid" to realCid, "fnval" to 4048, "fnver" to 0, "fourk" to 1),
+            useCookie = false,
         )
         if (json.optInt("code") != 0) throw IOException(json.optString("message", "解析失败"))
         val dash = json.optJSONObject("data")?.optJSONObject("dash") ?: throw IOException("没有可用的纯音频流")
 
-        val candidates = ArrayList<Triple<Int, Long, String>>()
-        dash.optJSONArray("audio")?.forEachObject { obj ->
-            val url = obj.optString("baseUrl")
-            if (url.isNotEmpty()) candidates.add(Triple(obj.optInt("id"), obj.optLong("bandwidth"), url))
+        val candidates = ArrayList<Triple<Int, Long, List<String>>>()
+        fun collect(array: JSONArray?) {
+            array?.forEachObject { obj ->
+                val urls = ArrayList<String>(3)
+                val base = obj.optString("baseUrl")
+                if (base.isNotEmpty()) urls.add(base)
+                obj.optJSONArray("backupUrl")?.let { backup ->
+                    for (i in 0 until backup.length()) {
+                        val u = backup.optString(i)
+                        if (u.isNotEmpty() && !urls.contains(u)) urls.add(u)
+                    }
+                }
+                if (urls.isNotEmpty()) {
+                    candidates.add(Triple(obj.optInt("id"), obj.optLong("bandwidth"), urls))
+                }
+            }
         }
-        dash.optJSONObject("dolby")?.optJSONArray("audio")?.forEachObject { obj ->
-            val url = obj.optString("baseUrl")
-            if (url.isNotEmpty()) candidates.add(Triple(obj.optInt("id"), obj.optLong("bandwidth"), url))
-        }
+
+        collect(dash.optJSONArray("audio"))
+        collect(dash.optJSONObject("dolby")?.optJSONArray("audio"))
         dash.optJSONObject("flac")?.optJSONObject("audio")?.let { obj ->
-            val url = obj.optString("baseUrl")
-            if (url.isNotEmpty()) candidates.add(Triple(obj.optInt("id"), obj.optLong("bandwidth"), url))
+            val urls = ArrayList<String>(3)
+            val base = obj.optString("baseUrl")
+            if (base.isNotEmpty()) urls.add(base)
+            obj.optJSONArray("backupUrl")?.let { backup ->
+                for (i in 0 until backup.length()) {
+                    val u = backup.optString(i)
+                    if (u.isNotEmpty() && !urls.contains(u)) urls.add(u)
+                }
+            }
+            if (urls.isNotEmpty()) candidates.add(Triple(obj.optInt("id"), obj.optLong("bandwidth"), urls))
         }
         if (candidates.isEmpty()) throw IOException("没有可用的纯音频流")
 

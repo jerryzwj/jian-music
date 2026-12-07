@@ -1,12 +1,12 @@
 {
-  "versionCode": 1,
-  "versionName": "1.0.0",
-  "size": 9285866,
-  "md5": "7c091b096263e6ad27a92b475f2f1c60",
-  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.0.0/jian-music-1.0.0.apk",
-  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.0.0/jian-music-1.0.0.apk",
+  "versionCode": 2,
+  "versionName": "1.0.1",
+  "size": 9291042,
+  "md5": "cf6f2297158d6c2dabfbba4c760eb9f1",
+  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.0.1/jian-music-1.0.1.apk",
+  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.0.1/jian-music-1.0.1.apk",
   "mirrors": [
-    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.0.0/jian-music-1.0.0.apk"
+    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.0.1/jian-music-1.0.1.apk"
   ],
-  "notes": "首个安卓版本：B 站音源直连播放（自定义 DataSource 带 Referer/UA）、搜索/排行榜/收藏、分 P 角标与展开选 P、后台播放与通知栏控制、应用内检查更新。"
+  "notes": "1. 修复播放偶发 403：桌面 UA + 播放地址不带指纹 Cookie + 主备 CDN 逐个重试。\n2. 新增匿名指纹（buvid）与 -352 风控自动重试，榜单/搜索不再空列表。\n3. 封面统一走带 Referer 的图片请求，http 升级为 https，不再出现空方块。\n4. 搜索框与搜索按钮统一 46dp 等高，「关于 / 更新」改为圆角胶囊按钮。\n5. 压缩顶部留白，Logo 与标题整体上移。"
 }

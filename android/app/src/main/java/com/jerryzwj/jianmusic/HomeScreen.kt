@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.BottomSheetDefaults
@@ -65,9 +67,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -119,38 +123,18 @@ fun HomeScreen(vm: MusicViewModel) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 14.dp)
+                    .height(46.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextMain, fontSize = 13.5.sp),
-                    placeholder = { Text("搜索歌曲 / 歌手 / UP 主", color = TextDim, fontSize = 13.sp) },
-                    leadingIcon = {
-                        Icon(
-                            painterResource(R.drawable.ic_search),
-                            contentDescription = null,
-                            tint = TextDim,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    shape = RoundedCornerShape(50),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
+                SearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    onSubmit = {
                         vm.search(query)
                         keyboard?.hide()
-                    }),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Surface2,
-                        unfocusedContainerColor = Surface2,
-                        disabledContainerColor = Surface2,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        cursorColor = Brand,
-                    ),
+                    },
+                    modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
                 Button(
@@ -158,9 +142,12 @@ fun HomeScreen(vm: MusicViewModel) {
                         vm.search(query)
                         keyboard?.hide()
                     },
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(78.dp),
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(containerColor = Brand, contentColor = OnBrand),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(0.dp),
                 ) {
                     Text("搜索", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                 }
@@ -208,7 +195,7 @@ private fun Header(onAbout: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -228,8 +215,60 @@ private fun Header(onAbout: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         Text("简·音乐", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextMain)
         Spacer(Modifier.weight(1f))
-        TextButton(onClick = onAbout) {
-            Text("关于 / 更新", fontSize = 12.5.sp, color = TextDim)
+        Surface(
+            onClick = onAbout,
+            shape = RoundedCornerShape(50),
+            color = Surface2,
+            border = BorderStroke(1.dp, LineColor),
+        ) {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("关于 / 更新", fontSize = 12.sp, color = TextMain)
+                Spacer(Modifier.width(4.dp))
+                Icon(painterResource(R.drawable.ic_next), null, tint = TextDim, modifier = Modifier.size(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(shape = RoundedCornerShape(50), color = Surface2, modifier = modifier.fillMaxHeight()) {
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_search),
+                contentDescription = null,
+                tint = TextDim,
+                modifier = Modifier.size(17.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text("搜索歌曲 / 歌手 / UP 主", color = TextDim, fontSize = 13.sp, maxLines = 1)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = TextMain, fontSize = 13.5.sp),
+                    cursorBrush = SolidColor(Brand),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
@@ -311,14 +350,14 @@ private fun SongRow(vm: MusicViewModel, index: Int, song: Song) {
             Spacer(Modifier.width(12.dp))
 
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f, fill = false)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(
                         song.title,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontSize = 14.sp,
                         color = if (isCurrent) Brand else TextMain,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f),
                     )
                     if (song.parts > 1) {
                         Spacer(Modifier.width(6.dp))

@@ -38,7 +38,11 @@ private class BiliDataSource(private val api: BiliApi) : DataSource {
     private fun openWith(bvid: String, cid: Long, spec: DataSpec, refresh: Boolean): Long {
         upstream?.close()
 
-        val url = api.audioUrl(bvid, cid, refresh)
+        val urls = api.audioUrls(bvid, cid, refresh).map {
+            // playurl 偶尔给 http 直链，targetSdk 34 默认禁明文，统一提到 https
+            if (it.startsWith("http://")) "https://" + it.removePrefix("http://") else it
+        }
+
         val http = DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(
                 mapOf(
@@ -54,11 +58,23 @@ private class BiliDataSource(private val api: BiliApi) : DataSource {
             .createDataSource()
 
         upstream = http
-        return try {
-            http.open(spec.buildUpon().setUri(Uri.parse(url)).build())
-        } catch (e: HttpDataSource.InvalidResponseCodeException) {
-            if (e.responseCode == 403 && !refresh) openWith(bvid, cid, spec, true) else throw e
+
+        // baseUrl 所在节点可能对当前 IP 直接 403，按 backupUrl 顺序继续试
+        var lastError: IOException? = null
+        for ((index, url) in urls.withIndex()) {
+            try {
+                android.util.Log.d("BiliDS", "open #$index refresh=$refresh host=${Uri.parse(url).host}")
+                return http.open(spec.buildUpon().setUri(Uri.parse(url)).build())
+            } catch (e: IOException) {
+                lastError = e
+                android.util.Log.w("BiliDS", "candidate #$index -> ${e.message}")
+                runCatching { http.close() }
+            }
         }
+
+        // 全部候选都失败：直链可能整批过期，强制重新解析一次再试
+        if (!refresh) return openWith(bvid, cid, spec, true)
+        throw lastError ?: IOException("音频地址都不可用")
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int =

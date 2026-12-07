@@ -98,6 +98,8 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         connectPlayer()
+        // 首屏直接铺榜单，不用用户先点一下
+        if (songs.isEmpty() && tab == Tab.RANK) loadRanking()
     }
 
     /* ------------------------------ 播放器连接 ------------------------------ */
