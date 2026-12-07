@@ -807,7 +807,19 @@ private fun AboutSheet(vm: MusicViewModel, onDismiss: () -> Unit) {
                     Text("正在检查…", fontSize = 12.5.sp, color = TextDim)
                 }
 
-                is UpdateUi.Latest -> Text("已是最新版本 ${ui.versionName}", fontSize = 12.5.sp, color = TextDim)
+                is UpdateUi.Latest -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("已是最新版本 ${ui.versionName}", fontSize = 12.5.sp, color = TextDim)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "再检查",
+                        fontSize = 12.5.sp,
+                        color = Brand,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { vm.checkUpdate() }
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
 
                 is UpdateUi.Found -> Column {
                     Text("发现新版本 ${ui.info.versionName}", fontSize = 13.sp, color = Brand, fontWeight = FontWeight.SemiBold)

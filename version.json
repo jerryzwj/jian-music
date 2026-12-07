@@ -1,12 +1,12 @@
 {
-  "versionCode": 2,
-  "versionName": "1.0.1",
-  "size": 9291042,
-  "md5": "cf6f2297158d6c2dabfbba4c760eb9f1",
-  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.0.1/jian-music-1.0.1.apk",
-  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.0.1/jian-music-1.0.1.apk",
+  "versionCode": 3,
+  "versionName": "1.0.2",
+  "size": 9290966,
+  "md5": "e45bd8c9830deb4471a3adaacd7c6387",
+  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.0.2/jian-music-1.0.2.apk",
+  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.0.2/jian-music-1.0.2.apk",
   "mirrors": [
-    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.0.1/jian-music-1.0.1.apk"
+    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.0.2/jian-music-1.0.2.apk"
   ],
-  "notes": "1. 修复播放偶发 403：桌面 UA + 播放地址不带指纹 Cookie + 主备 CDN 逐个重试。\n2. 新增匿名指纹（buvid）与 -352 风控自动重试，榜单/搜索不再空列表。\n3. 封面统一走带 Referer 的图片请求，http 升级为 https，不再出现空方块。\n4. 搜索框与搜索按钮统一 46dp 等高，「关于 / 更新」改为圆角胶囊按钮。\n5. 压缩顶部留白，Logo 与标题整体上移。"
+  "notes": "1. 修复播放偶发 403：桌面 UA + 播放地址不带指纹 Cookie + 主备 CDN 逐个重试。\n2. 新增匿名指纹（buvid）与 -352 风控自动重试，榜单/搜索不再空列表。\n3. 封面统一走带 Referer 的图片请求，http 升级为 https，不再出现空方块。\n4. 搜索框与搜索按钮统一 46dp 等高，「关于 / 更新」改为圆角胶囊按钮。\n5. 压缩顶部留白，Logo 与标题整体上移。\n6. 更新检查结果旁边加了「再检查」，不用重启 App 就能重试。"
 }
