@@ -14,4 +14,4 @@ web/*.log
 # misc
 .DS_Store
 Thumbs.db
-*.log
+*.logandroid/shots/*.xml
