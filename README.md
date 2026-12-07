@@ -35,7 +35,7 @@ Windows 下直接双击 `web/启动.bat`。端口、Cookie 在 `web/config.json`
 - 离线播放：下载落到 App 私有目录，播放时优先读本地文件，断网也能听。
 - 配色两套：默认夜间深色，可在「关于 / 更新」里切到白天亮色，状态栏图标跟着变。
 
-从 [Releases](https://github.com/jerryzwj/jian-music/releases) 下载最新 APK（当前 v1.0.4），或者装好之后在 App 内「关于 / 更新」里点检查更新。
+从 [Releases](https://github.com/jerryzwj/jian-music/releases) 下载最新 APK（当前 v1.0.5），或者装好之后在 App 内「关于 / 更新」里点检查更新。
 
 ![首页与榜单](android/shots/home.png)
 

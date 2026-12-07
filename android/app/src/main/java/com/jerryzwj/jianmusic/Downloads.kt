@@ -128,6 +128,9 @@ object Downloads {
                         author = obj.optString("author"),
                         cover = obj.optString("cover"),
                         duration = obj.optInt("duration"),
+                        partIndex = obj.optInt("partIndex", 1),
+                        partTotal = obj.optInt("partTotal", 1),
+                        groupTitle = obj.optString("groupTitle"),
                     ),
                 )
             }
@@ -148,6 +151,9 @@ object Downloads {
                     put("author", track.author)
                     put("cover", track.cover)
                     put("duration", track.duration)
+                    put("partIndex", track.partIndex)
+                    put("partTotal", track.partTotal)
+                    put("groupTitle", track.groupTitle)
                 },
             )
         }

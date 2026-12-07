@@ -1,11 +1,15 @@
 package com.jerryzwj.jianmusic
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -26,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -34,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -72,6 +78,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -93,6 +100,23 @@ fun HomeScreen(vm: MusicViewModel) {
     var query by remember { mutableStateOf("") }
     var showQueue by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+
+    // 四个标签各留一份滚动位置；状态放在这一层，列表短暂离场（加载中/空态）也不会丢
+    val rankState = rememberLazyListState()
+    val searchState = rememberLazyListState()
+    val favState = rememberLazyListState()
+    val downState = rememberLazyListState()
+    val listState = when (vm.tab) {
+        Tab.RANK -> rankState
+        Tab.SEARCH -> searchState
+        Tab.FAV -> favState
+        Tab.DOWN -> downState
+    }
+
+    // 换了搜索词才回到顶部，单纯切标签不动位置
+    LaunchedEffect(vm.searchKeyword) {
+        if (vm.searchKeyword.isNotBlank()) searchState.scrollToItem(0)
+    }
 
     // 进度条靠轮询，500ms 一次够顺滑也不费电
     LaunchedEffect(Unit) {
@@ -122,7 +146,11 @@ fun HomeScreen(vm: MusicViewModel) {
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            Header(onAbout = { showAbout = true })
+            Header(
+                dark = vm.dark,
+                onAbout = { showAbout = true },
+                onTheme = { vm.toggleDark() },
+            )
 
             Row(
                 Modifier
@@ -177,7 +205,7 @@ fun HomeScreen(vm: MusicViewModel) {
                 when {
                     vm.loading && vm.songs.isEmpty() -> CenterHint(loading = true, text = "正在加载…")
                     vm.songs.isEmpty() -> CenterHint(loading = false, text = emptyText(vm))
-                    else -> SongList(vm)
+                    else -> SongList(vm, listState)
                 }
             }
         }
@@ -189,6 +217,217 @@ fun HomeScreen(vm: MusicViewModel) {
 
     if (showAbout) {
         AboutSheet(vm) { showAbout = false }
+    }
+
+    vm.pickerSong?.let { song ->
+        PartPickerSheet(vm, song)
+    }
+}
+
+/** 多分 P 视频：挑一个 P 下，或者整包下 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PartPickerSheet(vm: MusicViewModel, song: Song) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val totalParts = vm.pickerParts.size.coerceAtLeast(song.parts)
+    val doneCount = vm.pickerParts.count { vm.isPartDownloaded(song, it) }
+    val progress = vm.downloadProgress[song.bvid]
+    val busy = progress != null
+    // 标题行常驻顶部，点一下快速收起 / 展开分 P
+    var open by remember { mutableStateOf(true) }
+    val chevron by animateFloatAsState(if (open) 90f else 0f, label = "partsChevron")
+
+    ModalBottomSheet(
+        onDismissRequest = { vm.closeParts() },
+        sheetState = sheetState,
+        containerColor = Surface1,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = LineColor) },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .animateContentSize(spring(dampingRatio = 0.82f, stiffness = 420f))
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 20.dp),
+        ) {
+            // 头部：封面 + 标题 + 出处，整行可点，折叠后也留在顶部
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { open = !open }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AsyncImage(
+                    model = song.cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Surface2),
+                )
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        song.title,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextMain,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        buildString {
+                            append(song.bvid)
+                            append(" · 共 $totalParts 个分 P")
+                            if (doneCount > 0) append(" · 已下 $doneCount")
+                        },
+                        fontSize = 11.5.sp,
+                        color = TextDim,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    painterResource(R.drawable.ic_next),
+                    contentDescription = if (open) "收起分 P" else "展开分 P",
+                    tint = TextDim,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .rotate(chevron),
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            if (vm.pickerLoading) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Surface2)
+                        .padding(vertical = 18.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(color = Brand, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("正在读取分 P…", fontSize = 12.5.sp, color = TextDim)
+                }
+            } else {
+                // 整包下载：一颗通栏胶囊，下载中显示百分比
+                Surface(
+                    onClick = { vm.downloadAllParts(song) },
+                    enabled = !busy,
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (busy) Surface2 else Brand,
+                    border = if (busy) BorderStroke(1.dp, LineColor) else null,
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 13.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_download),
+                            contentDescription = null,
+                            tint = if (busy) TextDim else OnBrand,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            if (busy) "下载中 ${progress}%" else "全部下载（$totalParts）",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (busy) TextDim else OnBrand,
+                        )
+                    }
+                }
+
+                if (open) {
+                    Spacer(Modifier.height(14.dp))
+
+                    // 分 P 卡片：圆角容器 + 细分隔线，行内左侧圆形 P 角标
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Surface2,
+                        border = BorderStroke(1.dp, LineColor),
+                    ) {
+                        LazyColumn(Modifier.heightIn(max = 392.dp)) {
+                            itemsIndexed(vm.pickerParts) { index, part ->
+                                val done = vm.isPartDownloaded(song, part)
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = !done) { vm.downloadPart(song, part) }
+                                        .padding(start = 10.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(if (done) Brand.copy(alpha = 0.14f) else Surface1),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            "${part.page}",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (done) Brand else TextDim,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(11.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            part.part.ifBlank { "第 ${part.page} P" },
+                                            fontSize = 13.sp,
+                                            fontWeight = if (done) FontWeight.Normal else FontWeight.Medium,
+                                            color = if (done) TextDim else TextMain,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "P${part.page} · ${fmtTime(part.duration.toLong())}",
+                                            fontSize = 10.5.sp,
+                                            color = TextDim,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(
+                                        Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(if (done) Brand.copy(alpha = 0.14f) else Surface1),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painterResource(if (done) R.drawable.ic_check else R.drawable.ic_download),
+                                            contentDescription = if (done) "已下载" else "下载这一 P",
+                                            tint = if (done) Brand else TextDim,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
+                                }
+                                if (index != vm.pickerParts.lastIndex) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 51.dp)
+                                            .height(0.6.dp)
+                                            .background(LineColor),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -202,7 +441,7 @@ private fun emptyText(vm: MusicViewModel): String = when {
 /* ------------------------------ 顶栏 ------------------------------ */
 
 @Composable
-private fun Header(onAbout: () -> Unit) {
+private fun Header(dark: Boolean, onAbout: () -> Unit, onTheme: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -226,6 +465,16 @@ private fun Header(onAbout: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         Text("简·音乐", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextMain)
         Spacer(Modifier.weight(1f))
+        // 太阳 / 月亮：一键换主题，不占多余位置
+        IconButton(onClick = onTheme, modifier = Modifier.size(34.dp)) {
+            Icon(
+                painterResource(if (dark) R.drawable.ic_sun else R.drawable.ic_moon),
+                contentDescription = if (dark) "切换到白天" else "切换到黑夜",
+                tint = if (dark) TextDim else Brand,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
         Surface(
             onClick = onAbout,
             shape = RoundedCornerShape(50),
@@ -304,8 +553,9 @@ private fun TabChip(text: String, selected: Boolean, onClick: () -> Unit) {
 /* ------------------------------ 列表 ------------------------------ */
 
 @Composable
-private fun SongList(vm: MusicViewModel) {
+private fun SongList(vm: MusicViewModel, state: androidx.compose.foundation.lazy.LazyListState) {
     LazyColumn(
+        state = state,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -326,7 +576,8 @@ private fun SongList(vm: MusicViewModel) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SongRow(vm: MusicViewModel, index: Int, song: Song) {
-    val isCurrent = vm.currentTrack?.bvid == song.bvid
+    val isCurrent = vm.currentTrack?.bvid == song.bvid &&
+        (song.cid <= 0L || vm.currentTrack?.cid == song.cid)
     val parts = vm.expanded[song.bvid]
     val favorite = vm.isFavorite(song)
 
@@ -501,6 +752,7 @@ private fun PartBadge(count: Int) {
 }
 
 private fun subtitle(song: Song): String {
+    if (song.subtitle.isNotBlank()) return song.subtitle
     val list = arrayListOf<String>()
     if (song.author.isNotBlank()) list.add(song.author)
     if (song.parts > 1) list.add("${song.parts} 个分 P")
@@ -508,7 +760,7 @@ private fun subtitle(song: Song): String {
     return list.joinToString(" · ")
 }
 
-private fun Song.toTrack(): Track = Track(bvid, 0L, title, author, cover, duration)
+private fun Song.toTrack(): Track = Track(bvid, cid, title, author, cover, duration)
 
 private fun formatCount(value: Int): String = when {
     value >= 100_000_000 -> "%.1f亿".format(value / 100_000_000.0)
@@ -554,15 +806,35 @@ private fun PlayerBar(vm: MusicViewModel, onOpenQueue: () -> Unit) {
     val track = vm.currentTrack
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf(0f) }
+    // 流体云式胶囊：默认展开，点标题行收成一条小胶囊
+    var expanded by remember { mutableStateOf(true) }
+    val chevron by animateFloatAsState(if (expanded) (-90f) else 90f, label = "chevron")
 
-    Surface(color = Surface1) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = Surface1.copy(alpha = 0.97f),
+            shape = RoundedCornerShape(26.dp),
+            border = BorderStroke(1.dp, LineColor),
+            shadowElevation = 12.dp,
+        ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .animateContentSize(spring(dampingRatio = 0.78f, stiffness = 380f))
+                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Disc(track?.cover.orEmpty(), vm.isPlaying)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
@@ -583,50 +855,34 @@ private fun PlayerBar(vm: MusicViewModel, onOpenQueue: () -> Unit) {
                     )
                 }
 
-                IconButton(onClick = { vm.previous() }, modifier = Modifier.size(36.dp)) {
-                    Icon(painterResource(R.drawable.ic_prev), "上一首", tint = TextDim, modifier = Modifier.size(19.dp))
+                if (expanded) {
+                    Icon(
+                        painterResource(R.drawable.ic_next),
+                        contentDescription = "收起播放条",
+                        tint = TextDim,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .rotate(chevron),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+
+                IconButton(onClick = { vm.previous() }, modifier = Modifier.size(34.dp)) {
+                    Icon(painterResource(R.drawable.ic_prev), "上一首", tint = TextDim, modifier = Modifier.size(18.dp))
                 }
                 PlayButton(vm)
-                IconButton(onClick = { vm.next() }, modifier = Modifier.size(36.dp)) {
-                    Icon(painterResource(R.drawable.ic_next), "下一首", tint = TextDim, modifier = Modifier.size(19.dp))
-                }
-                IconButton(onClick = { vm.cycleMode() }, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        painterResource(
-                            when (vm.mode) {
-                                1 -> R.drawable.ic_repeat
-                                2 -> R.drawable.ic_shuffle
-                                else -> R.drawable.ic_repeat
-                            },
-                        ),
-                        "播放模式",
-                        tint = if (vm.mode == 0) TextDim else Brand,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                IconButton(onClick = onOpenQueue, modifier = Modifier.size(36.dp)) {
-                    Box {
-                        Icon(painterResource(R.drawable.ic_queue), "播放队列", tint = TextDim, modifier = Modifier.size(20.dp))
-                        if (vm.queue.isNotEmpty()) {
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 5.dp, y = (-3).dp)
-                                    .background(Brand, RoundedCornerShape(50))
-                                    .padding(horizontal = 4.dp, vertical = 0.dp),
-                            ) {
-                                Text("${vm.queue.size}", fontSize = 8.5.sp, color = OnBrand)
-                            }
-                        }
-                    }
+                IconButton(onClick = { vm.next() }, modifier = Modifier.size(34.dp)) {
+                    Icon(painterResource(R.drawable.ic_next), "下一首", tint = TextDim, modifier = Modifier.size(18.dp))
                 }
             }
 
-            val total = if (vm.durationMs > 0) vm.durationMs else (track?.duration?.times(1000L) ?: 0L)
-            val position = if (dragging) (dragValue * total).toLong() else vm.positionMs
-            val fraction = if (total > 0) (position.toFloat() / total).coerceIn(0f, 1f) else 0f
+            AnimatedVisibility(visible = expanded) {
+                Column {
+                    val total = if (vm.durationMs > 0) vm.durationMs else (track?.duration?.times(1000L) ?: 0L)
+                    val position = if (dragging) (dragValue * total).toLong() else vm.positionMs
+                    val fraction = if (total > 0) (position.toFloat() / total).coerceIn(0f, 1f) else 0f
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(fmtTime(position / 1000), fontSize = 10.5.sp, color = TextDim, modifier = Modifier.width(40.dp))
                 Slider(
                     value = if (dragging) dragValue else fraction,
@@ -654,9 +910,56 @@ private fun PlayerBar(vm: MusicViewModel, onOpenQueue: () -> Unit) {
                     textAlign = TextAlign.End,
                     modifier = Modifier.width(40.dp),
                 )
+                }
+
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 2.dp, end = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { vm.cycleMode() }, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                painterResource(
+                                    when (vm.mode) {
+                                        1 -> R.drawable.ic_repeat
+                                        2 -> R.drawable.ic_shuffle
+                                        else -> R.drawable.ic_repeat
+                                    },
+                                ),
+                                "播放模式",
+                                tint = if (vm.mode == 0) TextDim else Brand,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                        IconButton(onClick = onOpenQueue, modifier = Modifier.size(34.dp)) {
+                            Box {
+                                Icon(
+                                    painterResource(R.drawable.ic_queue),
+                                    "播放队列",
+                                    tint = TextDim,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                if (vm.queue.isNotEmpty()) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 5.dp, y = (-3).dp)
+                                            .background(Brand, RoundedCornerShape(50))
+                                            .padding(horizontal = 4.dp, vertical = 0.dp),
+                                    ) {
+                                        Text("${vm.queue.size}", fontSize = 8.5.sp, color = OnBrand)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+}
 }
 
 @Composable
@@ -839,30 +1142,6 @@ private fun AboutSheet(vm: MusicViewModel, onDismiss: () -> Unit) {
                 color = TextDim,
                 lineHeight = 18.sp,
             )
-
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("深色模式", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        if (vm.dark) "现在是黑夜界面，关掉切到白天" else "现在是白天界面，打开切回黑夜",
-                        fontSize = 12.sp,
-                        color = TextDim,
-                    )
-                }
-                Switch(
-                    checked = vm.dark,
-                    onCheckedChange = { vm.toggleDark() },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = OnBrand,
-                        checkedTrackColor = Brand,
-                        uncheckedThumbColor = TextDim,
-                        uncheckedTrackColor = Surface2,
-                        uncheckedBorderColor = LineColor,
-                    ),
-                )
-            }
 
             Spacer(Modifier.height(16.dp))
             Text("应用更新", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextMain)

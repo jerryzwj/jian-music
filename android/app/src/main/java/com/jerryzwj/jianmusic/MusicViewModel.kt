@@ -43,6 +43,9 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf<String?>(null)
         private set
 
+    /** 每个标签最近一次的列表，切回来先铺上旧的，列表长度不变滚动位置才不会被夹回顶部 */
+    private val cache = HashMap<Tab, List<Song>>()
+
     /** 已展开分 P 的视频：bvid -> 分 P 列表 */
     var expanded by mutableStateOf<Map<String, List<Part>>>(emptyMap())
         private set
@@ -168,17 +171,18 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     fun loadRanking() {
         tab = Tab.RANK
         expanded = emptyMap()
-        loading = true
+        songs = cache[Tab.RANK].orEmpty()
+        loading = songs.isEmpty()
         message = null
         viewModelScope.launch {
             try {
                 val list = withContext(Dispatchers.IO) { api.ranking() }
                 songs = list
+                cache[Tab.RANK] = list
                 heading = "音乐排行榜"
                 subheading = "哔哩哔哩音乐区 · 已过滤 1 分钟以下短片"
             } catch (e: Exception) {
                 message = e.message ?: "排行榜加载失败"
-                songs = emptyList()
             } finally {
                 loading = false
             }
@@ -191,6 +195,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         songs = favorites.map { fav ->
             Song(fav.bvid, fav.title, fav.author, fav.cover, fav.duration, 0, 1)
         }
+        cache[Tab.FAV] = songs
         heading = "我的收藏"
         subheading = "共 ${songs.size} 首 · 收藏保存在本机"
         message = null
@@ -199,10 +204,28 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     fun loadDownloads() {
         tab = Tab.DOWN
         expanded = emptyMap()
-        downloads = Downloads.list(getApplication())
-        songs = downloads.map { track ->
-            Song(track.bvid, track.title, track.author, track.cover, track.duration, 0, 1)
+        val raw = Downloads.list(getApplication())
+        // 旧版本留下的记录没存 P 序号，按同一 BV 下 cid 的顺序补齐，列表里也能看出是第几个 P
+        val grouped = raw.groupBy { it.bvid }
+        downloads = raw.map { track ->
+            val group = grouped[track.bvid].orEmpty().sortedBy { it.cid }
+            if (track.partTotal > 1 || group.size < 2) track
+            else track.copy(partIndex = group.indexOf(track) + 1, partTotal = group.size)
         }
+        songs = downloads.map { track ->
+            Song(
+                bvid = track.bvid,
+                title = track.title,
+                author = track.author,
+                cover = track.cover,
+                duration = track.duration,
+                play = 0,
+                parts = 1,
+                subtitle = track.origin,
+                cid = track.cid,
+            )
+        }
+        cache[Tab.DOWN] = songs
         heading = "本地下载"
         subheading = if (songs.isEmpty()) {
             "还没有下载，点列表里的下载按钮试试"
@@ -315,7 +338,10 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     fun onSongClick(song: Song) {
         // 下载页的条目直接用本地文件起播，不用再联网解析
         if (tab == Tab.DOWN) {
-            val index = downloads.indexOfFirst { it.bvid == song.bvid }
+            // 同一个视频的不同 P 共用 bvid，必须再按 cid 区分，否则点哪首都放第一首
+            val index = downloads.indexOfFirst {
+                it.bvid == song.bvid && (song.cid <= 0L || it.cid == song.cid)
+            }
             if (index >= 0) playList(downloads, index)
             return
         }
@@ -528,53 +554,106 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     /* ------------------------------ 下载 ------------------------------ */
 
-    fun isDownloaded(song: Song): Boolean = downloads.any { it.bvid == song.bvid }
+    /** 分 P 选择面板：null 表示没打开 */
+    var pickerSong by mutableStateOf<Song?>(null)
+        private set
+    var pickerParts by mutableStateOf<List<Part>>(emptyList())
+        private set
+    var pickerLoading by mutableStateOf(false)
+        private set
 
-    fun isDownloaded(track: Track): Boolean = Downloads.has(getApplication(), track)
+    fun isDownloaded(song: Song): Boolean {
+        val mine = downloads.filter { it.bvid == song.bvid }
+        if (mine.isEmpty()) return false
+        return if (song.parts > 1) mine.size >= song.parts else true
+    }
 
-    /** 多分 P 的视频整包下载：每 P 一条音轨，进度按 P 数折算成整体百分比 */
+    fun isPartDownloaded(song: Song, part: Part): Boolean =
+        Downloads.has(getApplication(), trackOf(song, part, pickerParts.size.coerceAtLeast(1)))
+
+    /** 单 P 视频直接下；多 P 视频先让用户挑要下哪个 P */
     fun startDownload(song: Song) {
-        if (downloadProgress.containsKey(song.bvid)) return
+        if (song.parts > 1) openParts(song) else downloadTracks(song.bvid, 1) { total -> listOf(trackOf(song, null, total)) }
+    }
+
+    fun openParts(song: Song) {
+        pickerSong = song
+        pickerParts = emptyList()
+        pickerLoading = true
+        viewModelScope.launch {
+            try {
+                pickerParts = withContext(Dispatchers.IO) { api.pages(song.bvid) }
+            } catch (e: Exception) {
+                message = "分P读取失败：${e.message}"
+                pickerSong = null
+            } finally {
+                pickerLoading = false
+            }
+        }
+    }
+
+    fun closeParts() {
+        pickerSong = null
+        pickerParts = emptyList()
+        pickerLoading = false
+    }
+
+    fun downloadPart(song: Song, part: Part) {
+        val total = pickerParts.size.coerceAtLeast(1)
+        downloadTracks(song.bvid, total) { listOf(trackOf(song, part, total)) }
+    }
+
+    fun downloadAllParts(song: Song) {
+        val parts = pickerParts
+        if (parts.isEmpty()) return
+        downloadTracks(song.bvid, parts.size) { parts.map { part -> trackOf(song, part, parts.size) } }
+    }
+
+    private fun trackOf(song: Song, part: Part?, total: Int): Track = Track(
+        bvid = song.bvid,
+        cid = part?.cid ?: 0L,
+        title = part?.part?.ifBlank { song.title } ?: song.title,
+        author = song.author,
+        cover = song.cover,
+        duration = part?.duration ?: song.duration,
+        partIndex = part?.page ?: 1,
+        partTotal = total,
+        groupTitle = song.title,
+    )
+
+    /** 真正的下载：拿到音轨列表后逐条下，进度按条数折算 */
+    private fun downloadTracks(bvid: String, totalParts: Int, tracksOf: (Int) -> List<Track>) {
+        if (downloadProgress.containsKey(bvid)) return
         val app = getApplication<Application>()
         val main = Handler(Looper.getMainLooper())
 
         viewModelScope.launch {
-            main.post { downloadProgress = downloadProgress + (song.bvid to 0f) }
+            main.post { downloadProgress = downloadProgress + (bvid to 0f) }
             try {
-                val parts = withContext(Dispatchers.IO) { api.pages(song.bvid) }
-                val tracks = if (parts.size > 1) {
-                    parts.map { part ->
-                        Track(
-                            bvid = song.bvid,
-                            cid = part.cid,
-                            title = part.part.ifBlank { song.title },
-                            author = song.author,
-                            cover = song.cover,
-                            duration = part.duration,
-                        )
+                // 单 P 时 cid 还没解析，先查一次分P列表拿 cid
+                var tracks = tracksOf(totalParts)
+                if (tracks.any { it.cid <= 0L }) {
+                    val parts = withContext(Dispatchers.IO) { api.pages(bvid) }
+                    tracks = tracks.map { track ->
+                        if (track.cid > 0L) track else track.copy(cid = parts.firstOrNull()?.cid ?: 0L)
                     }
-                } else {
-                    listOf(
-                        Track(
-                            bvid = song.bvid,
-                            cid = parts.firstOrNull()?.cid ?: 0L,
-                            title = song.title,
-                            author = song.author,
-                            cover = song.cover,
-                            duration = song.duration,
-                        ),
-                    )
                 }
 
                 var done = 0
+                var failed = 0
                 for (track in tracks) {
                     if (!Downloads.has(app, track)) {
-                        withContext(Dispatchers.IO) {
-                            Downloads.download(app, track) { part ->
-                                val base = done.toFloat() / tracks.size
-                                val value = (base + part / tracks.size).coerceIn(0f, 1f)
-                                main.post { downloadProgress = downloadProgress + (song.bvid to value) }
+                        try {
+                            withContext(Dispatchers.IO) {
+                                Downloads.download(app, track) { part ->
+                                    val base = done.toFloat() / tracks.size
+                                    val value = (base + part / tracks.size).coerceIn(0f, 1f)
+                                    main.post { downloadProgress = downloadProgress + (bvid to value) }
+                                }
                             }
+                        } catch (e: Exception) {
+                            failed++
+                            android.util.Log.w("Download", "${track.key} 失败：${e.message}")
                         }
                     }
                     done++
@@ -583,20 +662,29 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                 val local = Downloads.list(app)
                 main.post {
                     downloads = local
-                    message = if (tracks.size > 1) "已下载 ${tracks.size} 个分 P" else "已下载到本地"
+                    message = when {
+                        failed > 0 -> "有 $failed 个分 P 下载失败，可以重试"
+                        tracks.size > 1 -> "已下载 ${tracks.size} 个分 P"
+                        else -> "已下载到本地"
+                    }
+                    closeParts()
                     if (tab == Tab.DOWN) loadDownloads()
                 }
             } catch (e: Exception) {
                 main.post { message = "下载失败：${e.message}" }
             } finally {
-                main.post { downloadProgress = downloadProgress - song.bvid }
+                main.post { downloadProgress = downloadProgress - bvid }
             }
         }
     }
 
     fun removeDownload(song: Song) {
         val app = getApplication<Application>()
-        Downloads.removeByBvid(app, song.bvid)
+        // 只删这一条：同一个视频的不同 P 是不同文件，不能连带删掉
+        val target = Downloads.list(app).firstOrNull {
+            it.bvid == song.bvid && (song.cid <= 0L || it.cid == song.cid)
+        }
+        if (target != null) Downloads.remove(app, target) else Downloads.removeByBvid(app, song.bvid)
         downloads = Downloads.list(app)
         message = "已删除本地文件"
         if (tab == Tab.DOWN) loadDownloads()
