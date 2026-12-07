@@ -1,12 +1,12 @@
 {
-  "versionCode": 6,
-  "versionName": "1.0.5",
-  "size": 9322834,
-  "md5": "398c4a57f4f4e30aad1d6643ddec404f",
-  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.0.5/jian-music-1.0.5.apk",
-  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.0.5/jian-music-1.0.5.apk",
+  "versionCode": 7,
+  "versionName": "1.0.6",
+  "size": 9324742,
+  "md5": "3a3cc67a374b760ce8f98164b57b4c24",
+  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.0.6/jian-music-1.0.6.apk",
+  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.0.6/jian-music-1.0.6.apk",
   "mirrors": [
-    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.0.5/jian-music-1.0.5.apk"
+    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.0.6/jian-music-1.0.6.apk"
   ],
-  "notes": "1. 新增夜间 / 白天两套主题：主页右上角太阳 / 月亮图标一键切换，状态栏图标跟着变色。\n2. 底部播放条改成流体云式浮起胶囊，点标题行收起或展开，带弹性动画。\n3. 新增离线下载：单 P 或整包分 P 都能存到本地，断网也能听。\n4. 下载列表标明出处：P1/2 · 原视频标题 · BV 号，一眼看出是哪一条。\n5. 多分 P 下载面板重做：圆角卡片、圆形 P 角标、通栏「全部下载」，点标题行可快速收起。\n6. 标签之间来回切换会保留各自滚动位置，不再跳回顶部。\n7. 修复下载列表里点任意一首总是播第一个 P 的问题。\n8. 删除单条下载只删这个 P，不再连带删掉同一视频的其他 P。"
+  "notes": "1. 列表里的分 P 彻底重做：展开是圆角卡片，卡内自己滚动，歌曲标题行不再被顶出屏幕。\n2. 分 P 卡片头部「共 N 个分 P · 收起 / 展开」，点一下就折叠，不用再往上翻。\n3. 每个分 P 一行：圆形 P 角标 + 曲名 + 时长，点哪播哪，不再挤成两列小标签。\n4. 进度条换成自绘细轨：拖拽跟手不卡，松手不回弹，还支持点哪跳哪。\n5. 点播放队列直接定位到正在播放那首，并整行高亮标「播放中」。\n6. 播放中进度刷新提到 250ms，进度条走起来更顺，暂停时自动降频省电。\n7. 标签之间来回切换继续保留各自滚动位置，不再跳回顶部。\n8. 夜间 / 白天两套主题，右上角太阳 / 月亮图标一键切换。"
 }

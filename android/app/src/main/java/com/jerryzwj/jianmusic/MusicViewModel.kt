@@ -424,7 +424,12 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     fun seekToFraction(fraction: Float) {
         val c = controller ?: return
         val total = c.duration
-        if (total > 0) c.seekTo((total * fraction.coerceIn(0f, 1f)).toLong())
+        if (total > 0) {
+            val target = (total * fraction.coerceIn(0f, 1f)).toLong()
+            c.seekTo(target)
+            // 先把进度顶上，免得松手后条子等下一次轮询再回弹一下
+            positionMs = target
+        }
     }
 
     fun cycleMode() {

@@ -12,10 +12,13 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -76,8 +79,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -118,11 +124,11 @@ fun HomeScreen(vm: MusicViewModel) {
         if (vm.searchKeyword.isNotBlank()) searchState.scrollToItem(0)
     }
 
-    // 进度条靠轮询，500ms 一次够顺滑也不费电
+    // 播放中细刷新，进度条走起来是滑的；暂停时放慢省电
     LaunchedEffect(Unit) {
         while (true) {
             vm.tick()
-            delay(500)
+            delay(if (vm.isPlaying) 250 else 800)
         }
     }
 
@@ -573,7 +579,6 @@ private fun SongList(vm: MusicViewModel, state: androidx.compose.foundation.lazy
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SongRow(vm: MusicViewModel, index: Int, song: Song) {
     val isCurrent = vm.currentTrack?.bvid == song.bvid &&
@@ -703,30 +708,95 @@ private fun SongRow(vm: MusicViewModel, index: Int, song: Song) {
         }
 
         if (parts != null) {
-            FlowRow(
+            // 分 P 收进限高卡片：滚动只在卡片内部发生，歌曲行（总标题）始终留在原处
+            var open by remember(song.bvid) { mutableStateOf(true) }
+            val chevron by animateFloatAsState(if (open) 180f else 0f, label = "rowPartsChevron")
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Surface2,
+                border = BorderStroke(1.dp, LineColor),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 90.dp, end = 10.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 6.dp),
             ) {
-                parts.forEach { part ->
-                    Surface(
-                        onClick = { vm.onPartClick(song, part) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = Surface2,
-                        border = BorderStroke(1.dp, LineColor),
+                Column(Modifier.animateContentSize(spring(dampingRatio = 0.82f, stiffness = 420f))) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { open = !open }
+                            .padding(horizontal = 11.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "P${part.page} ${part.part}",
-                            fontSize = 11.5.sp,
+                            "共 ${parts.size} 个分 P",
+                            fontSize = 11.sp,
                             color = TextDim,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .widthIn(max = 190.dp)
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            modifier = Modifier.weight(1f),
                         )
+                        Text(if (open) "收起" else "展开", fontSize = 11.sp, color = Brand)
+                        Spacer(Modifier.width(3.dp))
+                        Icon(
+                            painterResource(R.drawable.ic_chevron_down),
+                            contentDescription = if (open) "收起分 P" else "展开分 P",
+                            tint = Brand,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .rotate(chevron),
+                        )
+                    }
+
+                    if (open) {
+                        LazyColumn(Modifier.heightIn(max = 248.dp)) {
+                            itemsIndexed(parts, key = { _, part -> "${song.bvid}-${part.cid}" }) { i, part ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable { vm.onPartClick(song, part) }
+                                        .padding(start = 10.dp, end = 11.dp, top = 7.dp, bottom = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(Surface1),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            "${part.page}",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Brand,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(9.dp))
+                                    Text(
+                                        part.part.ifBlank { "第 ${part.page} P" },
+                                        fontSize = 12.5.sp,
+                                        color = TextMain,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        fmtTime(part.duration.toLong()),
+                                        fontSize = 10.5.sp,
+                                        color = TextDim,
+                                    )
+                                }
+                                if (i != parts.lastIndex) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 43.dp)
+                                            .height(0.6.dp)
+                                            .background(LineColor),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -776,6 +846,127 @@ fun fmtTime(seconds: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
+/* ------------------------------ 进度条 ------------------------------ */
+
+/** 进度条 + 两端时间。拖拽状态收在这层，只有这里随手指重组 */
+@Composable
+private fun ProgressBlock(
+    total: () -> Long,
+    position: () -> Long,
+    onSeek: (Float) -> Unit,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf(0f) }
+
+    val totalMs = total()
+    val posMs = position()
+    val liveFraction = if (totalMs > 0) (posMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f
+    val fraction = if (dragging) dragFraction else liveFraction
+
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            fmtTime((if (totalMs > 0) (fraction * totalMs).toLong() else posMs) / 1000),
+            fontSize = 10.5.sp,
+            color = if (dragging) Brand else TextDim,
+            modifier = Modifier.width(40.dp),
+        )
+        FluidSlider(
+            fraction = fraction,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 2.dp),
+            onStart = {
+                dragging = true
+                dragFraction = it
+            },
+            onChange = { dragFraction = it },
+            onFinish = {
+                onSeek(dragFraction)
+                dragging = false
+            },
+        )
+        Text(
+            fmtTime(totalMs / 1000),
+            fontSize = 10.5.sp,
+            color = TextDim,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(40.dp),
+        )
+    }
+}
+
+/** 自绘细轨进度条：跟手、不用 Material Slider 那一套内部动画 */
+@Composable
+private fun FluidSlider(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    onStart: (Float) -> Unit,
+    onChange: (Float) -> Unit,
+    onFinish: () -> Unit,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    val thumbR by animateFloatAsState(if (dragging) 8f else 6f, tween(130), label = "thumbR")
+    val trackColor = LineColor
+    val activeColor = Brand
+
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        dragging = true
+                        val f = if (size.width > 0) (offset.x / size.width.toFloat()).coerceIn(0f, 1f) else 0f
+                        onStart(f)
+                        onChange(f)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val f = if (size.width > 0) (change.position.x / size.width.toFloat()).coerceIn(0f, 1f) else 0f
+                        onChange(f)
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        onFinish()
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        onFinish()
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val f = if (size.width > 0) (offset.x / size.width.toFloat()).coerceIn(0f, 1f) else 0f
+                    onStart(f)
+                    onChange(f)
+                    onFinish()
+                }
+            },
+    ) {
+        val cy = size.height / 2f
+        val r = thumbR.dp.toPx()
+        val inset = r + 2.dp.toPx()
+        val usable = (size.width - inset * 2f).coerceAtLeast(1f)
+        val x = inset + usable * fraction.coerceIn(0f, 1f)
+        val trackH = 4.dp.toPx()
+
+        drawLine(trackColor, Offset(inset, cy), Offset(size.width - inset, cy), trackH, StrokeCap.Round)
+        if (x > inset) {
+            drawLine(activeColor, Offset(inset, cy), Offset(x, cy), trackH, StrokeCap.Round)
+        }
+        if (dragging) {
+            drawCircle(activeColor.copy(alpha = 0.16f), r * 2.1f, Offset(x, cy))
+        }
+        drawCircle(activeColor, r, Offset(x, cy))
+        drawCircle(Color.White.copy(alpha = 0.55f), r * 0.28f, Offset(x, cy))
+    }
+}
+
 @Composable
 private fun CenterHint(loading: Boolean, text: String) {
     Column(
@@ -804,8 +995,6 @@ private fun CenterHint(loading: Boolean, text: String) {
 @Composable
 private fun PlayerBar(vm: MusicViewModel, onOpenQueue: () -> Unit) {
     val track = vm.currentTrack
-    var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableStateOf(0f) }
     // 流体云式胶囊：默认展开，点标题行收成一条小胶囊
     var expanded by remember { mutableStateOf(true) }
     val chevron by animateFloatAsState(if (expanded) (-90f) else 90f, label = "chevron")
@@ -878,39 +1067,12 @@ private fun PlayerBar(vm: MusicViewModel, onOpenQueue: () -> Unit) {
 
             AnimatedVisibility(visible = expanded) {
                 Column {
-                    val total = if (vm.durationMs > 0) vm.durationMs else (track?.duration?.times(1000L) ?: 0L)
-                    val position = if (dragging) (dragValue * total).toLong() else vm.positionMs
-                    val fraction = if (total > 0) (position.toFloat() / total).coerceIn(0f, 1f) else 0f
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(fmtTime(position / 1000), fontSize = 10.5.sp, color = TextDim, modifier = Modifier.width(40.dp))
-                Slider(
-                    value = if (dragging) dragValue else fraction,
-                    onValueChange = {
-                        dragging = true
-                        dragValue = it
-                    },
-                    onValueChangeFinished = {
-                        vm.seekToFraction(dragValue)
-                        dragging = false
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(26.dp),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Brand,
-                        activeTrackColor = Brand,
-                        inactiveTrackColor = LineColor,
-                    ),
-                )
-                Text(
-                    fmtTime(total / 1000),
-                    fontSize = 10.5.sp,
-                    color = TextDim,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.width(40.dp),
-                )
-                }
+                    // 进度只在这个小组件里更新：拖拽时不会带着整条胶囊一起重组
+                    ProgressBlock(
+                        total = { if (vm.durationMs > 0) vm.durationMs else (track?.duration?.times(1000L) ?: 0L) },
+                        position = { vm.positionMs },
+                        onSeek = { vm.seekToFraction(it) },
+                    )
 
                     Row(
                         Modifier
@@ -1043,7 +1205,18 @@ private fun QueueSheet(vm: MusicViewModel, onDismiss: () -> Unit) {
             }
         }
 
+        val queueState = rememberLazyListState(
+            initialFirstVisibleItemIndex = (vm.currentIndex - 2).coerceAtLeast(0),
+        )
+        // 打开队列就落在正在播放那首上，不用自己翻
+        LaunchedEffect(Unit) {
+            if (vm.queue.isNotEmpty()) {
+                queueState.scrollToItem((vm.currentIndex - 2).coerceIn(0, (vm.queue.size - 1).coerceAtLeast(0)))
+            }
+        }
+
         LazyColumn(
+            state = queueState,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
             modifier = Modifier.height(420.dp),
         ) {
@@ -1052,8 +1225,12 @@ private fun QueueSheet(vm: MusicViewModel, onDismiss: () -> Unit) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (playing) Brand.copy(alpha = 0.12f) else Color.Transparent)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (playing) Brand.copy(alpha = 0.13f) else Color.Transparent)
+                        .then(
+                            if (playing) Modifier.border(1.dp, Brand.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
+                            else Modifier
+                        )
                         .clickable { vm.playAt(index) }
                         .padding(horizontal = 8.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1074,6 +1251,7 @@ private fun QueueSheet(vm: MusicViewModel, onDismiss: () -> Unit) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontSize = 13.sp,
+                            fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (playing) Brand else TextMain,
                         )
                         Text(
@@ -1081,8 +1259,23 @@ private fun QueueSheet(vm: MusicViewModel, onDismiss: () -> Unit) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontSize = 11.sp,
-                            color = TextDim,
+                            color = if (playing) Brand.copy(alpha = 0.7f) else TextDim,
                         )
+                    }
+                    if (playing) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Brand.copy(alpha = 0.15f),
+                            border = BorderStroke(1.dp, Brand.copy(alpha = 0.4f)),
+                        ) {
+                            Text(
+                                "播放中",
+                                fontSize = 9.5.sp,
+                                color = Brand,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(2.dp))
                     }
                     IconButton(onClick = { vm.removeAt(index) }, modifier = Modifier.size(32.dp)) {
                         Icon(painterResource(R.drawable.ic_close), "移除", tint = TextDim, modifier = Modifier.size(15.dp))
