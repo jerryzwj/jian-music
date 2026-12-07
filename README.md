@@ -49,6 +49,8 @@ Windows 下直接双击 `web/启动.bat`。端口、Cookie 在 `web/config.json`
 
 ![首页与榜单](android/shots/home.png)
 
+![搜索限定音乐区](android/shots/search_music_only.png)
+
 ![列表内展开分 P](android/shots/parts_151_open.png)
 
 ![播放队列定位到正在播放](android/shots/queue_reopen.png)
