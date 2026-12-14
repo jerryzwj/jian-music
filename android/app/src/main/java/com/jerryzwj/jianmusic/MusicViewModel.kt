@@ -11,21 +11,19 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val api = BiliApiHolder.api
+    private val api = MusicApiHolder.api
     private val store = Store(app)
 
     /* ------------------------------ 列表状态 ------------------------------ */
@@ -34,23 +32,21 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var songs by mutableStateOf<List<Song>>(emptyList())
         private set
-    var heading by mutableStateOf("音乐排行榜")
+    var heading by mutableStateOf("推荐歌曲")
         private set
-    var subheading by mutableStateOf("哔哩哔哩音乐区 · 点任意一条即可收听")
+    var subheading by mutableStateOf("多平台聚合 · 点任意一条即可收听")
         private set
     var loading by mutableStateOf(false)
         private set
     var message by mutableStateOf<String?>(null)
         private set
 
-    /** 每个标签最近一次的列表，切回来先铺上旧的，列表长度不变滚动位置才不会被夹回顶部 */
-    private val cache = HashMap<Tab, List<Song>>()
+    /** 当前搜索选中的音源平台 */
+    var searchPlatform by mutableStateOf(store.searchPlatform)
+        private set
 
-    /** 已展开分 P 的视频：bvid -> 分 P 列表 */
-    var expanded by mutableStateOf<Map<String, List<Part>>>(emptyMap())
-        private set
-    var loadingParts by mutableStateOf<Set<String>>(emptySet())
-        private set
+    /** 每个标签最近一次的列表，切回来先铺上旧的 */
+    private val cache = HashMap<Tab, List<Song>>()
 
     /* ------------------------------ 播放状态 ------------------------------ */
 
@@ -108,7 +104,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     var downloads by mutableStateOf<List<Track>>(emptyList())
         private set
 
-    /** bvid -> 0..1，下载中的条目在列表里显示百分比 */
+    /** 歌曲 key -> 0..1，下载中的条目在列表里显示百分比 */
     var downloadProgress by mutableStateOf<Map<String, Float>>(emptyMap())
         private set
 
@@ -121,7 +117,6 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     val appVersionCode: Int
 
     private var controller: MediaController? = null
-    private var enrichJob: Job? = null
 
     val currentTrack: Track?
         get() = queue.getOrNull(currentIndex)
@@ -133,8 +128,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             if (android.os.Build.VERSION.SDK_INT >= 28) {
                 it.longVersionCode.toInt()
             } else {
-                @Suppress("DEPRECATION")
-                it.versionCode
+                @Suppress("DEPRECATION") it.versionCode
             }
         } ?: 1
     }
@@ -143,7 +137,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         connectPlayer()
         downloads = Downloads.list(app)
         Palette.dark = dark
-        // 首屏直接铺榜单，不用用户先点一下
+        // 首屏直接铺推荐，不用用户先点一下
         if (songs.isEmpty() && tab == Tab.RANK) loadRanking()
     }
 
@@ -191,21 +185,21 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     /* ------------------------------ 列表加载 ------------------------------ */
 
+    /** 首页热门 = 服务端共享推荐 */
     fun loadRanking() {
         tab = Tab.RANK
-        expanded = emptyMap()
         songs = cache[Tab.RANK].orEmpty()
         loading = songs.isEmpty()
         message = null
         viewModelScope.launch {
             try {
-                val list = withContext(Dispatchers.IO) { api.ranking() }
+                val list = withContext(Dispatchers.IO) { api.recommendations() }
                 songs = list
                 cache[Tab.RANK] = list
-                heading = "音乐排行榜"
-                subheading = "哔哩哔哩音乐区 · 已过滤 1 分钟以下短片"
+                heading = "推荐歌曲"
+                subheading = "多平台聚合 · 点任意一条即可收听"
             } catch (e: Exception) {
-                message = e.message ?: "排行榜加载失败"
+                message = e.message ?: "推荐加载失败"
             } finally {
                 loading = false
             }
@@ -214,9 +208,8 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadFavorites() {
         tab = Tab.FAV
-        expanded = emptyMap()
         songs = favorites.map { fav ->
-            Song(fav.bvid, fav.title, fav.author, fav.cover, fav.duration, 0, 1)
+            Song(fav.platform, fav.id, fav.title, fav.artist, fav.cover, fav.duration)
         }
         cache[Tab.FAV] = songs
         heading = "我的收藏"
@@ -226,26 +219,17 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadDownloads() {
         tab = Tab.DOWN
-        expanded = emptyMap()
         val raw = Downloads.list(getApplication())
-        // 旧版本留下的记录没存 P 序号，按同一 BV 下 cid 的顺序补齐，列表里也能看出是第几个 P
-        val grouped = raw.groupBy { it.bvid }
-        downloads = raw.map { track ->
-            val group = grouped[track.bvid].orEmpty().sortedBy { it.cid }
-            if (track.partTotal > 1 || group.size < 2) track
-            else track.copy(partIndex = group.indexOf(track) + 1, partTotal = group.size)
-        }
-        songs = downloads.map { track ->
+        downloads = raw
+        songs = raw.map { track ->
             Song(
-                bvid = track.bvid,
+                platform = track.platform,
+                id = track.id,
                 title = track.title,
-                author = track.author,
+                artist = track.artist,
                 cover = track.cover,
                 duration = track.duration,
-                play = 0,
-                parts = 1,
                 subtitle = track.origin,
-                cid = track.cid,
             )
         }
         cache[Tab.DOWN] = songs
@@ -262,10 +246,9 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     fun showSearch() {
         if (searchResults.isEmpty() && searchKeyword.isBlank()) return
         tab = Tab.SEARCH
-        expanded = emptyMap()
         songs = searchResults
         heading = "搜索「$searchKeyword」"
-        subheading = "结果来自哔哩哔哩音乐区 · ${searchResults.size} 条"
+        subheading = "结果来自 ${platformLabel(searchPlatform)} · ${searchResults.size} 条"
         message = null
     }
 
@@ -274,26 +257,17 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         if (keyword.isEmpty()) return
         message = null
 
-        // 粘贴 BV 号或视频链接时直接解析播放
-        val bv = Regex("BV[0-9A-Za-z]{10}").find(keyword)?.value
-        if (bv != null) {
-            playByBvid(bv)
-            return
-        }
-
         tab = Tab.SEARCH
         loading = true
-        expanded = emptyMap()
         searchKeyword = keyword
         viewModelScope.launch {
             try {
-                val list = withContext(Dispatchers.IO) { api.search(keyword) }
+                val list = withContext(Dispatchers.IO) { api.search(searchPlatform, keyword) }
                 songs = list
                 searchResults = list
                 heading = "搜索「$keyword」"
-                subheading = "结果来自哔哩哔哩音乐区 · ${list.size} 条"
-                if (list.isEmpty()) message = "没有搜到相关视频"
-                enrichParts()
+                subheading = "结果来自 ${platformLabel(searchPlatform)} · ${list.size} 条"
+                if (list.isEmpty()) message = "没有搜到相关歌曲"
             } catch (e: Exception) {
                 message = e.message ?: "搜索失败"
                 songs = emptyList()
@@ -304,107 +278,26 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun playByBvid(bvid: String) {
-        loading = true
-        viewModelScope.launch {
-            try {
-                val info = withContext(Dispatchers.IO) { api.videoInfo(bvid) }
-                val parts = withContext(Dispatchers.IO) { api.pages(bvid) }
-                val track = Track(
-                    bvid = bvid,
-                    cid = parts.firstOrNull()?.cid ?: 0L,
-                    title = info.title,
-                    author = info.author,
-                    cover = info.cover,
-                    duration = info.duration,
-                )
-                playList(listOf(track), 0)
-                heading = info.title
-                subheading = "BV 直连播放"
-            } catch (e: Exception) {
-                message = e.message ?: "解析失败"
-            } finally {
-                loading = false
-            }
-        }
-    }
-
-    /** 搜索接口不给分 P 数，这里低并发补查，查到一条补一条 */
-    private fun enrichParts() {
-        enrichJob?.cancel()
-        val targets = songs.filter { it.parts == 0 }
-        if (targets.isEmpty()) return
-        enrichJob = viewModelScope.launch {
-            var fails = 0
-            for (song in targets) {
-                if (fails >= 3) break
-                try {
-                    val parts = withContext(Dispatchers.IO) { api.pages(song.bvid) }
-                    updateParts(song.bvid, parts.size)
-                    fails = 0
-                } catch (e: Exception) {
-                    fails++ // 连续失败多半触发了风控，停手
-                }
-                delay(180)
-            }
-        }
-    }
-
-    private fun updateParts(bvid: String, count: Int) {
-        songs = songs.map { if (it.bvid == bvid) it.copy(parts = count) else it }
-        searchResults = searchResults.map { if (it.bvid == bvid) it.copy(parts = count) else it }
+    /** 切换音源平台：在搜就重搜，在首页就刷推荐 */
+    fun setPlatform(platform: String) {
+        if (searchPlatform == platform) return
+        searchPlatform = platform
+        store.searchPlatform = platform
+        if (searchKeyword.isNotBlank()) search(searchKeyword) else loadRanking()
     }
 
     /* ------------------------------ 点歌 ------------------------------ */
 
-    /** 行点击：多 P 展开分 P，单 P 直接播 */
     fun onSongClick(song: Song) {
-        // 下载页的条目直接用本地文件起播，不用再联网解析
+        // 下载页的条目直接用本地文件起播，不用再联网准备
         if (tab == Tab.DOWN) {
-            // 同一个视频的不同 P 共用 bvid，必须再按 cid 区分，否则点哪首都放第一首
-            val index = downloads.indexOfFirst {
-                it.bvid == song.bvid && (song.cid <= 0L || it.cid == song.cid)
-            }
+            val index = downloads.indexOfFirst { it.key == song.key }
             if (index >= 0) playList(downloads, index)
             return
         }
-        if (expanded.containsKey(song.bvid)) {
-            expanded = expanded - song.bvid
-            return
-        }
-        if (loadingParts.contains(song.bvid)) return
-
-        viewModelScope.launch {
-            loadingParts = loadingParts + song.bvid
-            try {
-                val parts = withContext(Dispatchers.IO) { api.pages(song.bvid) }
-                updateParts(song.bvid, parts.size)
-                if (parts.size > 1) {
-                    expanded = expanded + (song.bvid to parts)
-                } else {
-                    val cid = parts.firstOrNull()?.cid ?: 0L
-                    val tracks = songs.map { s ->
-                        if (s.bvid == song.bvid) s.toTrack(cid) else s.toTrack(0L)
-                    }
-                    val index = songs.indexOfFirst { it.bvid == song.bvid }.coerceAtLeast(0)
-                    playList(tracks, index)
-                }
-            } catch (e: Exception) {
-                message = e.message ?: "打开失败"
-            } finally {
-                loadingParts = loadingParts - song.bvid
-            }
-        }
-    }
-
-    fun onPartClick(song: Song, part: Part) {
-        val parts = expanded[song.bvid] ?: return
-        val tracks = parts.map { p ->
-            Track(song.bvid, p.cid, p.part.ifBlank { song.title }, song.author, song.cover, p.duration)
-        }
-        val index = parts.indexOfFirst { it.cid == part.cid }.coerceAtLeast(0)
+        val tracks = songs.map { it.toTrack() }
+        val index = songs.indexOfFirst { it.key == song.key }.coerceAtLeast(0)
         playList(tracks, index)
-        expanded = emptyMap()
     }
 
     /* ------------------------------ 播放控制 ------------------------------ */
@@ -482,7 +375,11 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         lyrics = emptyList()
         lyricsMatch = ""
         viewModelScope.launch {
-            val r = LyricsApi.fetch(t.title, t.author, t.duration)
+            val r = withContext(Dispatchers.IO) {
+                runCatching { MusicApi.lyrics(t.platform, t.id, t.title, t.artist, t.duration) }
+                    .getOrNull()
+                    ?: LyricsApi.fetch(t.title, t.artist, t.duration)
+            }
             if (lyricsKey != key) return@launch
             lyricsLoading = false
             if (r == null) {
@@ -532,7 +429,8 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         message = "已换用《${candidate.title}》的歌词"
     }
 
-    fun cycleMode() {        mode = when (mode) {
+    fun cycleMode() {
+        mode = when (mode) {
             0 -> 1
             1 -> 2
             else -> 0
@@ -634,14 +532,14 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     /* ------------------------------ 收藏 ------------------------------ */
 
-    fun isFavorite(song: Song): Boolean = favorites.any { it.bvid == song.bvid }
+    fun isFavorite(song: Song): Boolean = favorites.any { it.key == song.key }
 
     fun toggleFavorite(song: Song) {
-        val exists = favorites.firstOrNull { it.bvid == song.bvid }
+        val exists = favorites.firstOrNull { it.key == song.key }
         favorites = if (exists != null) {
             favorites - exists
         } else {
-            listOf(song.toTrack(0L)) + favorites
+            listOf(song.toTrack()) + favorites
         }
         store.saveFavorites(favorites)
         message = if (exists != null) "已取消收藏" else "已收藏"
@@ -658,137 +556,45 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     /* ------------------------------ 下载 ------------------------------ */
 
-    /** 分 P 选择面板：null 表示没打开 */
-    var pickerSong by mutableStateOf<Song?>(null)
-        private set
-    var pickerParts by mutableStateOf<List<Part>>(emptyList())
-        private set
-    var pickerLoading by mutableStateOf(false)
-        private set
+    fun isDownloaded(song: Song): Boolean = downloads.any { it.key == song.key }
 
-    fun isDownloaded(song: Song): Boolean {
-        val mine = downloads.filter { it.bvid == song.bvid }
-        if (mine.isEmpty()) return false
-        return if (song.parts > 1) mine.size >= song.parts else true
-    }
-
-    fun isPartDownloaded(song: Song, part: Part): Boolean =
-        Downloads.has(getApplication(), trackOf(song, part, pickerParts.size.coerceAtLeast(1)))
-
-    /** 单 P 视频直接下；多 P 视频先让用户挑要下哪个 P */
+    /** 单首直接下；下载中显示百分比 */
     fun startDownload(song: Song) {
-        if (song.parts > 1) openParts(song) else downloadTracks(song.bvid, 1) { total -> listOf(trackOf(song, null, total)) }
-    }
-
-    fun openParts(song: Song) {
-        pickerSong = song
-        pickerParts = emptyList()
-        pickerLoading = true
-        viewModelScope.launch {
-            try {
-                pickerParts = withContext(Dispatchers.IO) { api.pages(song.bvid) }
-            } catch (e: Exception) {
-                message = "分P读取失败：${e.message}"
-                pickerSong = null
-            } finally {
-                pickerLoading = false
-            }
-        }
-    }
-
-    fun closeParts() {
-        pickerSong = null
-        pickerParts = emptyList()
-        pickerLoading = false
-    }
-
-    fun downloadPart(song: Song, part: Part) {
-        val total = pickerParts.size.coerceAtLeast(1)
-        downloadTracks(song.bvid, total) { listOf(trackOf(song, part, total)) }
-    }
-
-    fun downloadAllParts(song: Song) {
-        val parts = pickerParts
-        if (parts.isEmpty()) return
-        downloadTracks(song.bvid, parts.size) { parts.map { part -> trackOf(song, part, parts.size) } }
-    }
-
-    private fun trackOf(song: Song, part: Part?, total: Int): Track = Track(
-        bvid = song.bvid,
-        cid = part?.cid ?: 0L,
-        title = part?.part?.ifBlank { song.title } ?: song.title,
-        author = song.author,
-        cover = song.cover,
-        duration = part?.duration ?: song.duration,
-        partIndex = part?.page ?: 1,
-        partTotal = total,
-        groupTitle = song.title,
-    )
-
-    /** 真正的下载：拿到音轨列表后逐条下，进度按条数折算 */
-    private fun downloadTracks(bvid: String, totalParts: Int, tracksOf: (Int) -> List<Track>) {
-        if (downloadProgress.containsKey(bvid)) return
+        if (downloadProgress.containsKey(song.key)) return
         val app = getApplication<Application>()
         val main = Handler(Looper.getMainLooper())
 
         viewModelScope.launch {
-            main.post { downloadProgress = downloadProgress + (bvid to 0f) }
+            main.post { downloadProgress = downloadProgress + (song.key to 0f) }
             try {
-                // 单 P 时 cid 还没解析，先查一次分P列表拿 cid
-                var tracks = tracksOf(totalParts)
-                if (tracks.any { it.cid <= 0L }) {
-                    val parts = withContext(Dispatchers.IO) { api.pages(bvid) }
-                    tracks = tracks.map { track ->
-                        if (track.cid > 0L) track else track.copy(cid = parts.firstOrNull()?.cid ?: 0L)
-                    }
-                }
-
-                var done = 0
-                var failed = 0
-                for (track in tracks) {
-                    if (!Downloads.has(app, track)) {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                Downloads.download(app, track) { part ->
-                                    val base = done.toFloat() / tracks.size
-                                    val value = (base + part / tracks.size).coerceIn(0f, 1f)
-                                    main.post { downloadProgress = downloadProgress + (bvid to value) }
-                                }
+                val track = song.toTrack()
+                if (!Downloads.has(app, track)) {
+                    withContext(Dispatchers.IO) {
+                        Downloads.download(app, track) { part ->
+                            main.post {
+                                downloadProgress = downloadProgress + (song.key to part.coerceIn(0f, 1f))
                             }
-                        } catch (e: Exception) {
-                            failed++
-                            android.util.Log.w("Download", "${track.key} 失败：${e.message}")
                         }
                     }
-                    done++
                 }
-
                 val local = Downloads.list(app)
                 main.post {
                     downloads = local
-                    message = when {
-                        failed > 0 -> "有 $failed 个分 P 下载失败，可以重试"
-                        tracks.size > 1 -> "已下载 ${tracks.size} 个分 P"
-                        else -> "已下载到本地"
-                    }
-                    closeParts()
+                    message = "已下载到本地"
                     if (tab == Tab.DOWN) loadDownloads()
                 }
             } catch (e: Exception) {
                 main.post { message = "下载失败：${e.message}" }
             } finally {
-                main.post { downloadProgress = downloadProgress - bvid }
+                main.post { downloadProgress = downloadProgress - song.key }
             }
         }
     }
 
     fun removeDownload(song: Song) {
         val app = getApplication<Application>()
-        // 只删这一条：同一个视频的不同 P 是不同文件，不能连带删掉
-        val target = Downloads.list(app).firstOrNull {
-            it.bvid == song.bvid && (song.cid <= 0L || it.cid == song.cid)
-        }
-        if (target != null) Downloads.remove(app, target) else Downloads.removeByBvid(app, song.bvid)
+        val target = Downloads.list(app).firstOrNull { it.key == song.key }
+        if (target != null) Downloads.remove(app, target) else Downloads.removeByKey(app, song.key)
         downloads = Downloads.list(app)
         message = "已删除本地文件"
         if (tab == Tab.DOWN) loadDownloads()
@@ -849,7 +655,10 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     /* ------------------------------ 工具 ------------------------------ */
 
-    private fun Song.toTrack(cid: Long) = Track(bvid, cid, title, author, cover, duration)
+    private fun Song.toTrack(): Track = Track(platform, id, title, artist, cover, duration)
+
+    private fun platformLabel(id: String): String =
+        api.platforms.firstOrNull { it.id == id }?.label ?: id
 
     private fun Track.toMediaItem(): MediaItem {
         val artwork = cover.takeIf { it.isNotEmpty() }?.let { Uri.parse(it) }
@@ -860,14 +669,24 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(title)
-                    .setArtist(author)
+                    .setArtist(artist)
                     .setArtworkUri(artwork)
                     .build(),
             )
         return if (local.length() > 0) {
-            builder.setUri(Uri.fromFile(local)).setMimeType("audio/mp4").build()
+            builder.setUri(Uri.fromFile(local)).setMimeType("audio/*").build()
         } else {
-            builder.setUri(Uri.parse("bili://audio?bvid=$bvid&cid=$cid")).build()
+            val uri = Uri.Builder()
+                .scheme("music")
+                .authority("track")
+                .appendQueryParameter("platform", platform)
+                .appendQueryParameter("id", id)
+                .appendQueryParameter("title", title)
+                .appendQueryParameter("artist", artist)
+                .appendQueryParameter("cover", cover)
+                .appendQueryParameter("duration", duration.toString())
+                .build()
+            builder.setUri(uri).build()
         }
     }
 

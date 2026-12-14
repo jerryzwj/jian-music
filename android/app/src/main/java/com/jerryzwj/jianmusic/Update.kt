@@ -97,7 +97,7 @@ object Update {
     private fun text(url: String): String {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", BiliApi.UA)
+            .header("User-Agent", MusicApi.UA)
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code}")

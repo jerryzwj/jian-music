@@ -21,7 +21,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
 
         val mediaSources = ProgressiveMediaSource.Factory(
-            BiliDataSourceFactory(BiliApiHolder.api),
+            MusicDataSourceFactory(MusicApiHolder.api),
             DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
         )
 

@@ -76,14 +76,12 @@ object LyricsApi {
             result
         }
 
-    /** 给界面用的干净歌名（去掉 UP 主署名、水词、P 序号） */
-    fun displayTitle(rawTitle: String, uploader: String): String = buildQuery(rawTitle, uploader).first
+    /** 给界面用的歌名 */
+    fun displayTitle(rawTitle: String, uploader: String): String =
+        rawTitle.trim().ifBlank { uploader.trim() }
 
-    /** 从标题里拆出来的歌手；拆不到就返回空（UP 主不算歌手，别预填进去） */
-    fun displayArtist(rawTitle: String, uploader: String): String {
-        val q = buildQuery(rawTitle, uploader)
-        return if (q.second == uploader.trim()) "" else q.second
-    }
+    /** 歌手名（新接口直接带歌手，原样返回） */
+    fun displayArtist(rawTitle: String, uploader: String): String = uploader.trim()
 
     /**
      * 手动匹配：按用户写的「歌名 / 歌手」拉候选，返回能解析出歌词的若干条，按相关度排序。

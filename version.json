@@ -1,12 +1,12 @@
 {
-  "versionCode": 10,
-  "versionName": "1.0.9",
-  "size": 9356115,
-  "md5": "640166ba0df3f8b53efd044a60cbf2bc",
-  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.0.9/jian-music-1.0.9.apk",
-  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.0.9/jian-music-1.0.9.apk",
+  "versionCode": 11,
+  "versionName": "1.1.0",
+  "size": 9333511,
+  "md5": "998a838ba3f7de1bb706890221a00c00",
+  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.1.0/jian-music-1.1.0.apk",
+  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.1.0/jian-music-1.1.0.apk",
   "mirrors": [
-    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.0.9/jian-music-1.0.9.apk"
+    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.1.0/jian-music-1.1.0.apk"
   ],
-  "notes": "1. 搜索限定在音乐区：不再混进盘点、采访、合集那类视频，搜出来基本都是歌、翻唱、纯音乐和合集。\n2. 检查更新加抗抖动：每条镜像最多试 3 次（间隔 0.6s / 2s），超时放宽到 20 秒，网络抖一下不会再直接报失败。\n3. 下载 APK 镜像也加了重试：同一条镜像失败先等 1 秒再试一次，再换下一条。\n4. 歌词页去掉「点击歌词可跳转」和「n 句」提示，歌词区一直排到播放控件。\n5. 手动匹配歌词：自动匹配不到或版本不对时，自己填歌名 / 歌手搜一次挑一条换上（歌手默认预填从标题拆出来的，不是 UP 主）。\n6. 歌词页顶部常驻标题，投到车机也看得清；换歌立刻清空旧歌词不串词。\n7. 全屏歌词带播放控件和歌曲列表，可直接换歌。\n8. 夜间 / 白天两套主题。"
+  "notes": "1. 音源整体切换到 music.op.wiki 多平台聚合（网易云 / QQ / 酷狗 / 汽水 / Apple Music / B站 / YT Music），不再走 B 站解析。\n2. 顶部新增音源平台切换，默认网易云，可随时切到其他平台搜索。\n3. 首页为服务端共享推荐，搜索按所选平台返回结果。\n4. 播放条改为底部悬浮半透明毛玻璃胶囊，可收起 / 展开。\n5. 列表改为「歌曲 / 艺人」两列布局。\n6. 歌词优先取新平台歌词，找不到再回退 lrc.cx，保留手动匹配。\n7. 保留队列、收藏、离线下载、全屏歌词、深浅双主题与应用内更新。"
 }

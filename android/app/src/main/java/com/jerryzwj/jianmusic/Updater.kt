@@ -63,7 +63,7 @@ object Updater {
         val bust = url + if (url.contains('?')) "&t=" else "?t="
         val request = Request.Builder()
             .url(bust + System.currentTimeMillis())
-            .header("User-Agent", BiliApi.UA)
+            .header("User-Agent", MusicApi.UA)
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
