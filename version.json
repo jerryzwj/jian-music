@@ -1,12 +1,12 @@
 {
-  "versionCode": 11,
-  "versionName": "1.1.0",
-  "size": 9333511,
-  "md5": "998a838ba3f7de1bb706890221a00c00",
-  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.1.0/jian-music-1.1.0.apk",
-  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.1.0/jian-music-1.1.0.apk",
+  "versionCode": 12,
+  "versionName": "1.2.0",
+  "size": 9353451,
+  "md5": "3ddebedcfcf702b7a14315944808f33d",
+  "apkUrl": "https://github.com/jerryzwj/jian-music/releases/download/v1.2.0/jian-music-1.2.0.apk",
+  "apkUrlMirror": "https://ghfast.top/https://github.com/jerryzwj/jian-music/releases/download/v1.2.0/jian-music-1.2.0.apk",
   "mirrors": [
-    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.1.0/jian-music-1.1.0.apk"
+    "https://gh-proxy.com/https://github.com/jerryzwj/jian-music/releases/download/v1.2.0/jian-music-1.2.0.apk"
   ],
-  "notes": "1. 音源整体切换到 music.op.wiki 多平台聚合（网易云 / QQ / 酷狗 / 汽水 / Apple Music / B站 / YT Music），不再走 B 站解析。\n2. 顶部新增音源平台切换，默认网易云，可随时切到其他平台搜索。\n3. 首页为服务端共享推荐，搜索按所选平台返回结果。\n4. 播放条改为底部悬浮半透明毛玻璃胶囊，可收起 / 展开。\n5. 列表改为「歌曲 / 艺人」两列布局。\n6. 歌词优先取新平台歌词，找不到再回退 lrc.cx，保留手动匹配。\n7. 保留队列、收藏、离线下载、全屏歌词、深浅双主题与应用内更新。"
+  "notes": "1. 主页新增「推荐歌单」与「新碟上架」两行货架，Apple Music 精选，点开可看整份曲目并一键播放全部。\n2. 搜索改为聚合：一次并发查网易云 / QQ音乐 / Apple / YT Music，交错合并去重，每行标注来源平台，仍可切单平台筛选（B 站单列）。\n3. 没有歌词时把媒体标题、歌手、平台铺成滚动字幕，长标题自动切行。\n4. 播放条缓冲时显示转圈；连续 3 首取流失败自动停下并提示，不再整队空转。\n5. 修复「未知歌手 / YT · YT」重复文案、筛选状态记忆导致搜索空结果等问题。"
 }
