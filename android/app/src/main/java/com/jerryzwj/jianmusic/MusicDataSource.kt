@@ -56,8 +56,8 @@ private class MusicDataSource(private val api: MusicApi) : DataSource {
         val http = DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(mapOf("User-Agent" to MusicApi.UA))
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
+            .setConnectTimeoutMs(8_000)
+            .setReadTimeoutMs(10_000)
             .setTransferListener(transferListener)
             .createDataSource()
 

@@ -5,6 +5,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -24,6 +25,8 @@ class PlaybackService : MediaSessionService() {
             MusicDataSourceFactory(MusicApiHolder.api),
             DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
         )
+            // 取流失败不反复重试，直接走 onPlayerError 自动跳过
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(0))
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSources)

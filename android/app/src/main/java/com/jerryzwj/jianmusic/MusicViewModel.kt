@@ -14,9 +14,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,11 +41,34 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var loading by mutableStateOf(false)
         private set
+    var loadingMore by mutableStateOf(false)
+        private set
+    var noMore by mutableStateOf(false)
+        private set
     var message by mutableStateOf<String?>(null)
         private set
 
-    /** 当前搜索选中的音源平台 */
-    var searchPlatform by mutableStateOf(store.searchPlatform)
+    /** 搜索结果展示哪个平台：all = 聚合全部 */
+    var searchFilter by mutableStateOf(store.searchFilter)
+        private set
+
+    /** 聚合搜索的完整结果（各平台合并去重），界面按 searchFilter 过滤显示 */
+    var searchAllResults by mutableStateOf<List<Song>>(emptyList())
+        private set
+
+    /* ------------------------------ 推荐歌单 ------------------------------ */
+
+    var playlists by mutableStateOf<List<MusicApi.PlaylistCard>>(emptyList())
+        private set
+    var playlistsLoading by mutableStateOf(false)
+        private set
+
+    /** 打开中的歌单详情；null 表示没打开 */
+    var collection by mutableStateOf<MusicApi.Collection?>(null)
+        private set
+    var collectionLoading by mutableStateOf(false)
+        private set
+    var collectionError by mutableStateOf<String?>(null)
         private set
 
     /** 每个标签最近一次的列表，切回来先铺上旧的 */
@@ -80,6 +106,9 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     /** 实际匹配到的「歌名 · 歌手」，面板顶部显示，方便判断是不是串歌了 */
     var lyricsMatch by mutableStateOf("")
         private set
+    /** 拿不到歌词时用媒体标题 / 歌手信息充当滚动歌词 */
+    var lyricsFallback by mutableStateOf(false)
+        private set
     private var lyricsKey = ""
 
     /** 手动匹配：搜索结果与加载态 */
@@ -93,10 +122,8 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     var favorites by mutableStateOf(store.favorites())
         private set
 
-    /** 最近一次搜索的关键词与结果，切到别的列表后还能原样切回来 */
+    /** 最近一次搜索的关键词，切到别的列表后还能原样切回来 */
     var searchKeyword by mutableStateOf("")
-        private set
-    var searchResults by mutableStateOf<List<Song>>(emptyList())
         private set
 
     /* ------------------------------ 本地下载 ------------------------------ */
@@ -117,6 +144,16 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     val appVersionCode: Int
 
     private var controller: MediaController? = null
+
+    /** 播放器正在缓冲（取流慢的时候按钮上转圈提示） */
+    var buffering by mutableStateOf(false)
+        private set
+
+    /** 连续播放失败计数：成功缓冲一次就清零，用来避免整队失败时空转 */
+    private var skipStreak = 0
+
+    /** 当前搜索结果是否来自「B 站」这类单平台查询；非空时切回聚合要重查 */
+    private var searchFromPlatformOnly: String? = null
 
     val currentTrack: Track?
         get() = queue.getOrNull(currentIndex)
@@ -172,7 +209,29 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     durationMs = mediaController.duration.coerceAtLeast(0L)
+                    buffering = playbackState == Player.STATE_BUFFERING
+                    if (playbackState == Player.STATE_READY) skipStreak = 0
                     if (playbackState == Player.STATE_ENDED) isPlaying = false
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    // 音源取流失败：自动跳下一首；连续多首失败就停下，别一路空转
+                    val name = currentTrack?.title ?: "当前歌曲"
+                    skipStreak += 1
+                    val c = mediaController
+                    val hasNext = c.mediaItemCount > 1 && c.currentMediaItemIndex < c.mediaItemCount - 1
+                    if (skipStreak >= 3 || !hasNext) {
+                        message = if (skipStreak >= 3) {
+                            "连续 $skipStreak 首无法播放，已暂停"
+                        } else {
+                            "「$name」无法播放，队列已播完"
+                        }
+                        skipStreak = 0
+                        c.stop()
+                    } else {
+                        message = "「$name」无法播放，已自动跳过"
+                        c.seekToNextMediaItem()
+                    }
                 }
             })
 
@@ -185,25 +244,79 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     /* ------------------------------ 列表加载 ------------------------------ */
 
-    /** 首页热门 = 服务端共享推荐 */
+    /** 首页热门 = 服务端共享推荐（Apple Music 精选歌单 + 歌曲） */
     fun loadRanking() {
         tab = Tab.RANK
         songs = cache[Tab.RANK].orEmpty()
         loading = songs.isEmpty()
+        noMore = false
+        loadingMore = false
         message = null
+        playlistsLoading = playlists.isEmpty()
         viewModelScope.launch {
             try {
-                val list = withContext(Dispatchers.IO) { api.recommendations() }
-                songs = list
-                cache[Tab.RANK] = list
-                heading = "推荐歌曲"
-                subheading = "多平台聚合 · 点任意一条即可收听"
+                val feed = withContext(Dispatchers.IO) { api.homeFeed(30) }
+                playlists = feed.playlists
+                val tracks = if (feed.tracks.isNotEmpty()) {
+                    feed.tracks
+                } else {
+                    withContext(Dispatchers.IO) { api.recommendations() }
+                }
+                songs = tracks
+                cache[Tab.RANK] = tracks
+                heading = "为你推荐"
+                subheading = "Apple Music 精选 · 多平台聚合播放"
             } catch (e: Exception) {
-                message = e.message ?: "推荐加载失败"
+                // 首页接口挂了退回纯推荐，别让整页空着
+                try {
+                    val list = withContext(Dispatchers.IO) { api.recommendations() }
+                    songs = list
+                    cache[Tab.RANK] = list
+                    heading = "推荐歌曲"
+                    subheading = "多平台聚合 · 点任意一条即可收听"
+                } catch (e2: Exception) {
+                    message = e2.message ?: "推荐加载失败"
+                }
             } finally {
                 loading = false
+                playlistsLoading = false
             }
         }
+    }
+
+    /** 点开推荐歌单：解析出整份曲目 */
+    fun openCollection(card: MusicApi.PlaylistCard) {
+        if (collectionLoading) return
+        collectionError = null
+        collection = MusicApi.Collection(card.platform, card.name, card.url, emptyList(), card.cover)
+        collectionLoading = true
+        viewModelScope.launch {
+            try {
+                val detail = withContext(Dispatchers.IO) { api.resolveCollection(card.platform, card.url) }
+                collection = detail.copy(
+                    title = detail.title.ifBlank { card.name },
+                    cover = card.cover,
+                )
+            } catch (e: Exception) {
+                collectionError = e.message ?: "歌单解析失败"
+            } finally {
+                collectionLoading = false
+            }
+        }
+    }
+
+    fun closeCollection() {
+        collection = null
+        collectionLoading = false
+        collectionError = null
+    }
+
+    /** 歌单里点一首：整份歌单进队列，从这首开始 */
+    fun playCollection(index: Int) {
+        val songs = collection?.songs.orEmpty()
+        if (index !in songs.indices) return
+        playList(songs.map { it.toTrack() }, index)
+        message = "开始播放《${songs[index].title}》"
     }
 
     fun loadFavorites() {
@@ -244,14 +357,17 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 从收藏 / 下载切回上次的搜索结果，不重新请求 */
     fun showSearch() {
-        if (searchResults.isEmpty() && searchKeyword.isBlank()) return
+        if (searchAllResults.isEmpty() && searchKeyword.isBlank()) return
         tab = Tab.SEARCH
-        songs = searchResults
-        heading = "搜索「$searchKeyword」"
-        subheading = "结果来自 ${platformLabel(searchPlatform)} · ${searchResults.size} 条"
+        if (searchAllResults.isEmpty() && searchKeyword.isNotBlank()) {
+            search(searchKeyword)
+            return
+        }
+        applySearchFilter()
         message = null
     }
 
+    /** 聚合搜索：所有平台并发查一遍，交错合并后按平台去重 */
     fun search(rawKeyword: String) {
         val keyword = rawKeyword.trim()
         if (keyword.isEmpty()) return
@@ -259,31 +375,147 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
         tab = Tab.SEARCH
         loading = true
+        noMore = false
+        loadingMore = false
         searchKeyword = keyword
+        songs = emptyList()
+        searchAllResults = emptyList()
+        searchFromPlatformOnly = null
+        // 停在不参与聚合的平台（如 B 站）时，直接按单平台查，别拿聚合结果过滤成空
+        if (searchFilter != "all" && MusicApi.aggregatePlatforms.none { it.id == searchFilter }) {
+            loading = false
+            searchSinglePlatform(searchFilter)
+            return
+        }
         viewModelScope.launch {
             try {
-                val list = withContext(Dispatchers.IO) { api.search(searchPlatform, keyword) }
-                songs = list
-                searchResults = list
+                val perPlatform = withContext(Dispatchers.IO) {
+                    MusicApi.aggregatePlatforms.map { p ->
+                        async {
+                            runCatching { api.search(p.id, keyword, 10) }.getOrDefault(emptyList())
+                        }
+                    }.awaitAll()
+                }
+                val merged = mergeResults(perPlatform)
+                searchAllResults = merged
+                songs = filtered(merged)
                 heading = "搜索「$keyword」"
-                subheading = "结果来自 ${platformLabel(searchPlatform)} · ${list.size} 条"
-                if (list.isEmpty()) message = "没有搜到相关歌曲"
+                subheading = if (searchFilter == "all") {
+                    "聚合 ${MusicApi.aggregatePlatforms.size} 个平台 · ${merged.size} 条"
+                } else {
+                    "${platformLabel(searchFilter)} · ${songs.size} 条"
+                }
+                if (merged.isEmpty()) message = "没有搜到相关歌曲"
             } catch (e: Exception) {
                 message = e.message ?: "搜索失败"
                 songs = emptyList()
-                searchResults = emptyList()
+                searchAllResults = emptyList()
             } finally {
                 loading = false
             }
         }
     }
 
-    /** 切换音源平台：在搜就重搜，在首页就刷推荐 */
-    fun setPlatform(platform: String) {
-        if (searchPlatform == platform) return
-        searchPlatform = platform
-        store.searchPlatform = platform
-        if (searchKeyword.isNotBlank()) search(searchKeyword) else loadRanking()
+    /** 交错合并：每个平台轮流取一条，同一首歌只留最先出现的平台 */
+    private fun mergeResults(groups: List<List<Song>>): List<Song> {
+        val out = ArrayList<Song>()
+        val seen = HashSet<String>()
+        val maxSize = groups.maxOfOrNull { it.size } ?: 0
+        for (i in 0 until maxSize) {
+            groups.forEach { list ->
+                val song = list.getOrNull(i) ?: return@forEach
+                if (seen.add(song.dedupeKey())) out.add(song)
+            }
+        }
+        return out
+    }
+
+    private fun Song.dedupeKey(): String {
+        val title = title.lowercase().filter { it.isLetterOrDigit() }
+        val singer = artist.lowercase()
+            .split('/', '&', ',', '、')
+            .firstOrNull().orEmpty()
+            .filter { it.isLetterOrDigit() }
+        return "$title|$singer"
+    }
+
+    private fun filtered(list: List<Song>): List<Song> =
+        if (searchFilter == "all") list else list.filter { it.platform == searchFilter }
+
+    private fun applySearchFilter() {
+        songs = filtered(searchAllResults)
+        heading = "搜索「$searchKeyword」"
+        subheading = if (searchFilter == "all") {
+            "聚合 ${MusicApi.aggregatePlatforms.size} 个平台 · ${searchAllResults.size} 条"
+        } else {
+            "${platformLabel(searchFilter)} · ${songs.size} 条"
+        }
+    }
+
+    /** 平台筛选：聚合平台在已有结果里过滤；B 站这类不参与聚合的平台单独请求一次 */
+    fun selectPlatformFilter(platform: String) {
+        if (searchFilter == platform) return
+        searchFilter = platform
+        store.searchFilter = platform
+        if (tab != Tab.SEARCH) return
+        if (searchFromPlatformOnly == null && platform != "all" &&
+            MusicApi.aggregatePlatforms.none { it.id == platform }
+        ) {
+            searchSinglePlatform(platform)
+            return
+        }
+        if (searchFromPlatformOnly != null && platform == "all") {
+            // 从单独平台切回聚合：聚合结果没缓存，重查一遍
+            if (searchKeyword.isNotBlank()) search(searchKeyword) else applySearchFilter()
+            return
+        }
+        applySearchFilter()
+    }
+
+    /** 只查某一个平台（聚合未覆盖的平台用） */
+    private fun searchSinglePlatform(platform: String) {
+        val keyword = searchKeyword
+        if (keyword.isBlank()) return
+        loading = true
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) {
+                runCatching { api.search(platform, keyword, 20) }.getOrDefault(emptyList())
+            }
+            if (searchFilter != platform) return@launch
+            searchFromPlatformOnly = platform
+            searchAllResults = list
+            songs = list
+            heading = "搜索「$keyword」"
+            subheading = "${platformLabel(platform)} · ${list.size} 条"
+            message = if (list.isEmpty()) "这个平台没搜到相关结果" else null
+            loading = false
+        }
+    }
+
+    /** 列表滚到底部时调用：推荐再拉一批去重追加；搜索 / 收藏 / 下载不支持翻页 */
+    fun loadMore() {
+        if (loading || loadingMore) return
+        when (tab) {
+            Tab.FAV, Tab.DOWN -> return
+            Tab.SEARCH -> { noMore = true; return }
+            Tab.RANK -> Unit
+        }
+        loadingMore = true
+        viewModelScope.launch {
+            try {
+                val seen = songs.map { it.id }
+                val list = withContext(Dispatchers.IO) { api.recommendations(30, seen) }
+                val keys = songs.map { it.key }.toHashSet()
+                val merged = songs + list.filter { keys.add(it.key) }
+                songs = merged
+                cache[Tab.RANK] = merged
+                if (list.isEmpty()) noMore = true
+            } catch (e: Exception) {
+                message = e.message ?: "加载更多失败"
+            } finally {
+                loadingMore = false
+            }
+        }
     }
 
     /* ------------------------------ 点歌 ------------------------------ */
@@ -371,6 +603,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         lyricsKey = key
         lyricsLoading = true
         lyricsError = null
+        lyricsFallback = false
         // 换歌立刻清掉上一首的歌词，别让旧歌词顶在新歌标题下面
         lyrics = emptyList()
         lyricsMatch = ""
@@ -383,16 +616,68 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             if (lyricsKey != key) return@launch
             lyricsLoading = false
             if (r == null) {
-                lyrics = emptyList()
+                // 没有歌词就把媒体标题 / 歌手当字幕，跟着播放滚动，别停在空态
+                lyrics = fallbackLines(t)
                 lyricsMatch = ""
-                lyricsError = "没找到《${t.title}》的歌词，换个版本试试"
-                if (showLyrics) message = "没找到《${t.title}》的歌词"
+                lyricsFallback = true
+                lyricsError = "暂无歌词，正在滚动显示歌曲信息"
             } else {
                 lyrics = r.lines
                 lyricsMatch = listOf(r.title, r.artist).filter { it.isNotBlank() }.joinToString(" · ")
+                lyricsFallback = false
                 lyricsError = null
             }
         }
+    }
+
+    /** 媒体信息兜底歌词：标题 / 歌手 / 平台按时长均匀铺开，播放时像歌词一样滚动高亮 */
+    private fun fallbackLines(t: Track): List<LrcLine> {
+        val total = when {
+            durationMs > 0 -> durationMs
+            t.duration > 0 -> t.duration * 1000L
+            else -> 180_000L
+        }.coerceAtLeast(20_000L)
+
+        val texts = buildList {
+            // 长标题（B 站视频名常见）先按分隔符拆成短句，滚动起来才像歌词
+            val title = t.title.ifBlank { "未知歌曲" }
+            if (title.length > 16) {
+                val phrases = title.split('-', '|', '/', '·', '【', '】', '「', '」', '(', ')')
+                    .map { it.trim() }
+                    .filter { it.length >= 2 }
+                    .flatMap { seg -> chunkTitle(seg) }
+                if (phrases.isEmpty()) add(title.take(20)) else phrases.take(6).forEach { add(it) }
+            } else {
+                add(title)
+            }
+            if (t.artist.isNotBlank() && t.artist != "未知歌手") add(t.artist)
+            val mins = t.duration / 60
+            val secs = t.duration % 60
+            val extra = buildString {
+                append(platformLabel(t.platform))
+                if (t.duration > 0) append(" · %d:%02d".format(mins, secs))
+            }
+            add(extra)
+            add("暂无歌词")
+        }
+
+        val step = total / texts.size
+        return texts.mapIndexed { index, text -> LrcLine(step * index, text) }
+    }
+
+    /** 把过长的标题切行：优先在空格处断，尾巴太短就丢掉，避免出现单个字的碎片 */
+    private fun chunkTitle(seg: String, max: Int = 18): List<String> {
+        if (seg.length <= max) return listOf(seg)
+        val out = ArrayList<String>()
+        var rest = seg
+        while (rest.length > max) {
+            var cut = rest.lastIndexOf(' ', max)
+            if (cut < max / 2) cut = max
+            out.add(rest.take(cut).trim())
+            rest = rest.drop(cut).trim()
+        }
+        if (rest.length >= 4) out.add(rest)
+        return out.ifEmpty { listOf(seg.take(max)) }
     }
 
     /** 手动匹配：用户自己写歌名 / 歌手去搜，列表里挑一条 */
@@ -425,6 +710,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             .joinToString(" · ")
         lyricsError = null
         lyricsLoading = false
+        lyricsFallback = false
         clearManualLyrics()
         message = "已换用《${candidate.title}》的歌词"
     }
@@ -557,6 +843,12 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     /* ------------------------------ 下载 ------------------------------ */
 
     fun isDownloaded(song: Song): Boolean = downloads.any { it.key == song.key }
+
+    /** 歌词页顶部下载当前正在播放的曲目 */
+    fun downloadCurrent() {
+        val t = currentTrack ?: return
+        startDownload(Song(t.platform, t.id, t.title, t.artist, t.cover, t.duration))
+    }
 
     /** 单首直接下；下载中显示百分比 */
     fun startDownload(song: Song) {

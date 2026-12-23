@@ -32,20 +32,50 @@ object MusicApi {
         val contentType: String?,
     )
 
-    /** 界面可切换的音源平台，默认网易云 */
+    /** 聚合搜索覆盖的平台；顺序即结果交错顺序，Apple 排后避免全是它的版本 */
     val platforms: List<PlatformOption> = listOf(
         PlatformOption("netease", "网易云"),
         PlatformOption("tencent", "QQ音乐"),
-        PlatformOption("kugou", "酷狗"),
-        PlatformOption("soda", "汽水"),
         PlatformOption("applemusic", "Apple"),
         PlatformOption("bilibili", "B站"),
         PlatformOption("youtubemusic", "YT"),
     )
 
+    /**
+     * 默认「聚合」只查这几个平台：B 站是视频源、搜索命中多是合集视频，
+     * 取流经常返回 -404，所以保留 B 站单独筛选，但不进聚合结果。
+     */
+    val aggregatePlatforms: List<PlatformOption> =
+        platforms.filterNot { it.id == "bilibili" }
+
+    /** 推荐歌单卡片 */
+    data class PlaylistCard(
+        val id: String,
+        val name: String,
+        val curator: String,
+        val description: String,
+        val cover: String,
+        val url: String,
+        val platform: String = "applemusic",
+        /** 接口会混着返回专辑卡（resource_type=albums），界面据此分两行展示 */
+        val isAlbum: Boolean = false,
+    )
+
+    /** 首页推荐：歌单卡片 + 歌曲 */
+    data class HomeFeed(val playlists: List<PlaylistCard>, val tracks: List<Song>)
+
+    /** 解析出来的歌单内容 */
+    data class Collection(
+        val platform: String,
+        val title: String,
+        val url: String,
+        val songs: List<Song>,
+        val cover: String = "",
+    )
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -63,11 +93,56 @@ object MusicApi {
         return shapeArray(arr)
     }
 
-    /** 共享推荐（服务端源，非个人账号历史） */
-    fun recommendations(limit: Int = 30): List<Song> {
-        val url = "$BASE/api/v1/recommendations?limit=$limit"
+    /** 共享推荐（服务端源，非个人账号历史）；exclude 传已见过的歌曲 ID，便于翻页去重 */
+    fun recommendations(limit: Int = 30, exclude: List<String> = emptyList()): List<Song> {
+        val url = buildString {
+            append("$BASE/api/v1/recommendations?limit=$limit")
+            if (exclude.isNotEmpty()) {
+                append("&exclude=").append(enc(exclude.joinToString(",")))
+            }
+        }
         val arr = JSONArray(get(url) ?: throw IOException("推荐返回为空"))
         return shapeArray(arr)
+    }
+
+    /** 首页推荐：Apple Music 精选歌单 + 歌曲（服务端共享源） */
+    fun homeFeed(limit: Int = 30): HomeFeed {
+        val body = get("$BASE/api/v1/recommendations/home?limit=$limit") ?: throw IOException("推荐返回为空")
+        val json = JSONObject(body)
+        val tracks = shapeArray(json.optJSONArray("tracks") ?: JSONArray())
+        val playlists = ArrayList<PlaylistCard>()
+        val list = json.optJSONArray("playlists") ?: JSONArray()
+        for (i in 0 until list.length()) {
+            val o = list.optJSONObject(i) ?: continue
+            val url = o.optString("url")
+            if (url.isEmpty()) continue
+            playlists.add(
+                PlaylistCard(
+                    id = o.optString("id"),
+                    name = o.optString("name").ifBlank { "推荐歌单" },
+                    curator = o.optString("curator"),
+                    description = o.optString("description"),
+                    cover = normalizeCover(o.optString("cover")),
+                    url = url,
+                    platform = "applemusic",
+                    isAlbum = o.optString("resource_type").contains("album", ignoreCase = true),
+                ),
+            )
+        }
+        return HomeFeed(playlists, tracks)
+    }
+
+    /** 解析公开歌单 / 专辑：拿回整份曲目元数据，播放时再逐首准备音频 */
+    fun resolveCollection(platform: String, url: String, limit: Int = 300): Collection {
+        val api = "$BASE/api/v1/collections/resolve?platform=${enc(platform)}&url=${enc(url)}&limit=$limit"
+        val body = get(api) ?: throw IOException("歌单解析失败")
+        val json = JSONObject(body)
+        return Collection(
+            platform = json.optString("platform").ifBlank { platform },
+            title = json.optString("title").ifBlank { "歌单" },
+            url = json.optString("source_url").ifBlank { url },
+            songs = shapeArray(json.optJSONArray("items") ?: JSONArray()),
+        )
     }
 
     /**
@@ -93,14 +168,14 @@ object MusicApi {
         // POST 响应把任务详情放在 playback 里；GET 任务详情时直接就是任务对象
         task = task.optJSONObject("playback") ?: task
 
-        // 命中缓存可能直接 completed；否则轮询
-        val deadline = System.currentTimeMillis() + 600_000L
+        // 命中缓存可能直接 completed；否则轮询（20s 内未就绪即判失败，避免长时间卡住）
+        val deadline = System.currentTimeMillis() + 20_000L
         while (true) {
             val status = task.optString("status")
             if (status == "completed") break
             if (status == "failed") throw IOException(task.optString("error", "音频准备失败"))
             if (System.currentTimeMillis() > deadline) throw IOException("音频准备超时，请稍后再试")
-            Thread.sleep(1500)
+            Thread.sleep(700)
             val id = task.optString("id")
             task = getJson("$BASE/api/v1/playbacks/$id")
         }
@@ -175,7 +250,7 @@ object MusicApi {
             } catch (e: Exception) {
                 last = e
                 Log.w("MusicApi", "GET 失败 try=$attempt $url", e)
-                if (attempt == 0) Thread.sleep(600)
+                if (attempt == 0) Thread.sleep(300)
             }
         }
         return null
@@ -204,7 +279,7 @@ object MusicApi {
             } catch (e: Exception) {
                 last = e
                 Log.w("MusicApi", "POST 失败 try=$attempt $path", e)
-                if (attempt == 0) Thread.sleep(1000)
+                if (attempt == 0) Thread.sleep(400)
             }
         }
         throw last ?: IOException("请求失败")

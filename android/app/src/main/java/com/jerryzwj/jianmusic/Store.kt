@@ -23,10 +23,10 @@ class Store(context: Context) {
         get() = sp.getBoolean("dark", true)
         set(value) = sp.edit().putBoolean("dark", value).apply()
 
-    /** 搜索默认平台，上次选了什么就记住 */
-    var searchPlatform: String
-        get() = sp.getString("search_platform", "netease") ?: "netease"
-        set(value) = sp.edit().putString("search_platform", value).apply()
+    /** 搜索结果的平台筛选：all = 聚合全部平台 */
+    var searchFilter: String
+        get() = sp.getString("search_filter", "all") ?: "all"
+        set(value) = sp.edit().putString("search_filter", value).apply()
 
     fun queue(): List<Track> = decode(sp.getString("queue", null))
 
