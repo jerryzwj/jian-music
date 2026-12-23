@@ -198,13 +198,20 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             mediaController.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
+                    // 起播就把歌词拉起来，别等用户点开歌词页才开始加载
+                    if (playing && lyrics.isEmpty() && !lyricsLoading) loadLyrics()
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    currentIndex = mediaController.currentMediaItemIndex
+                    val newIndex = mediaController.currentMediaItemIndex
+                    // 同一条被原地替换（通知栏写歌词会改元数据），别重置进度、也别重拉歌词
+                    if (newIndex == currentIndex && mediaItem?.mediaId == currentTrack?.key) return
+                    currentIndex = newIndex
                     store.queueIndex = currentIndex
                     durationMs = mediaController.duration.coerceAtLeast(0L)
                     positionMs = 0
+                    // 换歌立刻同步找歌词，通知栏也能马上滚起来
+                    loadLyrics()
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
@@ -239,6 +246,8 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             controllerReady = true
             currentIndex = if (store.queueIndex in queue.indices) store.queueIndex else if (queue.isEmpty()) -1 else 0
             applyMode()
+            // 上次退出时队列还在：先把当前这手的歌词备好
+            if (currentTrack != null) loadLyrics()
         }, ContextCompat.getMainExecutor(context))
     }
 
@@ -607,6 +616,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         // 换歌立刻清掉上一首的歌词，别让旧歌词顶在新歌标题下面
         lyrics = emptyList()
         lyricsMatch = ""
+        NowPlaying.clear()
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) {
                 runCatching { MusicApi.lyrics(t.platform, t.id, t.title, t.artist, t.duration) }
@@ -615,17 +625,21 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (lyricsKey != key) return@launch
             lyricsLoading = false
-            if (r == null) {
-                // 没有歌词就把媒体标题 / 歌手当字幕，跟着播放滚动，别停在空态
-                lyrics = fallbackLines(t)
+            val real = r?.lines.orEmpty()
+            if (real.isEmpty()) {
+                // 没有歌词（或匹配到的根本不是这首歌）就把媒体标题 / 歌手当字幕，跟着播放滚动
+                val fb = fallbackLines(t)
+                lyrics = fb
                 lyricsMatch = ""
                 lyricsFallback = true
                 lyricsError = "暂无歌词，正在滚动显示歌曲信息"
+                NowPlaying.publish(key, fb, true)
             } else {
-                lyrics = r.lines
-                lyricsMatch = listOf(r.title, r.artist).filter { it.isNotBlank() }.joinToString(" · ")
+                lyrics = real
+                lyricsMatch = listOf(r!!.title, r.artist).filter { it.isNotBlank() }.joinToString(" · ")
                 lyricsFallback = false
                 lyricsError = null
+                NowPlaying.publish(key, real, false)
             }
         }
     }
@@ -712,6 +726,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         lyricsLoading = false
         lyricsFallback = false
         clearManualLyrics()
+        NowPlaying.publish(t.key, candidate.lines, false)
         message = "已换用《${candidate.title}》的歌词"
     }
 
@@ -814,6 +829,10 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         }
         durationMs = 0
         positionMs = 0
+        lyrics = emptyList()
+        lyricsKey = ""
+        lyricsFallback = false
+        NowPlaying.clear()
     }
 
     /* ------------------------------ 收藏 ------------------------------ */

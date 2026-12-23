@@ -233,9 +233,22 @@ object LyricsApi {
         if (list.isEmpty()) return null
 
         val best = list.maxByOrNull { rank(it, title, artist, durationSec) } ?: return null
+        // 歌名对不上就当没匹配到：宁可滚媒体标题，也别把别的歌的歌词顶到这首歌下面
+        if (!titleRelated(best.title, title)) return null
+        if (rank(best, title, artist, durationSec) < 25.0) return null
         val lines = parse(best.lrc)
         if (lines.isEmpty()) return null
         return LyricsResult(lines, best.title.ifBlank { title }, best.artist)
+    }
+
+    /** 候选歌名和查询歌名是否「说的是同一首」：完全相同，或一方包含另一方 */
+    private fun titleRelated(candidate: String, query: String): Boolean {
+        val c = norm(candidate)
+        val q = norm(query)
+        if (c.isEmpty() || q.isEmpty()) return false
+        if (c == q) return true
+        if (c.length < 2 || q.length < 2) return false
+        return c.contains(q) || q.contains(c)
     }
 
     private fun viaPlain(title: String, artist: String): LyricsResult? {
